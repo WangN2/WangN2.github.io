@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <!--meta-->
+ <link rel="canonical" href="https://wangn2.github.io/notes/fsd-v15-reality-view.html">
+ <meta name="theme-color" content="#f7f9fc"><meta name="author" content="WangN2">
+ <link rel="icon" href="../assets/favicon.ico" sizes="32x32">
+ <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+ <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+ <meta property="og:type" content="article"><meta property="og:site_name" content="WangN2 · 机器人技术笔记"><meta property="og:locale" content="zh_CN">
+ <meta property="og:title" content="FSD v15：当汽车开始「重绘现实」 · WangN2">
+ <meta property="og:description" content="从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。">
+ <meta property="og:url" content="https://wangn2.github.io/notes/fsd-v15-reality-view.html">
+ <meta property="og:image" content="https://wangn2.github.io/assets/og.png">
+ <meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+ <meta property="og:image:alt" content="WangN2 机器人技术笔记：让机器人知识，动起来。旁边是 G2 人形机器人整机渲染">
+ <meta name="twitter:card" content="summary_large_image">
+ <meta name="twitter:title" content="FSD v15：当汽车开始「重绘现实」 · WangN2">
+ <meta name="twitter:description" content="从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。">
+ <meta name="twitter:image" content="https://wangn2.github.io/assets/og.png">
+ <meta property="article:published_time" content="2026-11-30"><meta property="article:modified_time" content="2026-11-30"><meta property="article:section" content="具身模型">
+ <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"FSD v15：当汽车开始「重绘现实」","description":"从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。","url":"https://wangn2.github.io/notes/fsd-v15-reality-view.html","mainEntityOfPage":"https://wangn2.github.io/notes/fsd-v15-reality-view.html","inLanguage":"zh-CN","author":{"@type":"Person","name":"WangN2","url":"https://github.com/WangN2"},"publisher":{"@type":"Person","name":"WangN2"},"isPartOf":{"@type":"WebSite","name":"WangN2 · 机器人技术笔记","url":"https://wangn2.github.io/"},"about":["FSD v15","Reality View","MeanFlow","世界模型","自动驾驶"],"datePublished":"2026-11-30","dateModified":"2026-11-30"}</script>
+ <!--/meta-->
+ <title>FSD v15：当汽车开始「重绘现实」 · WangN2</title>
+ <meta name="description" content="从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。">
+ <link rel="stylesheet" href="../assets/site.css">
+ <link rel="stylesheet" href="../assets/fsd-v15/article.css">
+<link rel="stylesheet" href="../assets/reading.css">
+<script defer src="../assets/reading.js"></script>
+</head>
+<body><header class="site-header wrap"><a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W.</span><span>WangN2<span class="brand-sub">机器人技术笔记</span></span></a><nav aria-label="主导航"><a href="../index.html#lab">实验室</a><a href="../guide/">选型</a><a href="../series/">笔记</a></nav></header>
+<main class="wrap"><article class="article">
+<!-- breadcrumb:start -->
+<nav class="crumb" aria-label="当前位置"><a href="../series/" data-library>笔记库</a> › <a href="../series/?topic=%E5%85%B7%E8%BA%AB%E6%A8%A1%E5%9E%8B">具身模型</a></nav>
+<!-- breadcrumb:end -->
+<p class="eyebrow">NOTE 31 / 具身模型 · 生成式驾驶界面</p><h1>FSD v15：当汽车开始「重绘现实」</h1><p class="lede">从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。</p><div class="article-meta"><span><time datetime="2026-11-30">2026-11-30</time></span><span>约 10 分钟</span><span>具身模型</span><a class="series-link" href="../series/">全系列 ›</a></div><nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">本文目录</p><ol><li><a href="#release">先确认版本，再讨论能力</a></li><li><a href="#reality">一幅画面，可能包含三种不同的「真实」</a></li><li><a href="#meanflow">MeanFlow 如何进入车载显示</a></li><li><a href="#branches">屏幕上的世界，与车辆的驾驶决策</a></li><li><a href="#latency">流畅，不一定意味着及时</a></li><li><a href="#behavior">驾驶升级真正难在哪里</a></li><li><a href="#safety">「25 倍提升」需要一个分母</a></li><li><a href="#reconstruction">如果自己做，先建立一个可信的三维世界</a></li><li><a href="#generation">让生成模型改善画面，也给它明确约束</a></li><li><a href="#interaction">点一下屏幕，让机器人过去</a></li><li><a href="#loop">驾驶能力，需要另一套闭环</a></li><li><a href="#prototype">从一个可验收的小系统开始</a></li></ol></nav><p>FSD v15 最容易吸引注意的变化，是屏幕上的世界。</p>
+<p>车辆周围不再只有抽象的车道线和交通参与者图标。新的 Reality View 尝试从车外的虚拟视点，连续呈现车辆、道路和周围环境，让驾驶者更直观地理解行驶场景。</p>
+<p>它带来一个值得追问的问题：<strong>车顶没有无人机，这幅画面从哪里来？</strong></p>
+<p>沿着这个问题往下看，会碰到三个不同的技术层次：摄像头如何理解环境，生成模型如何把环境画出来，以及驾驶策略如何决定下一步动作。理解 FSD v15，需要把这三件事分清楚。</p>
+<p class="callout"><strong>阅读边界。</strong>本文更新于 2026 年 11 月 30 日，区分厂商披露、公开研究与工程推断。复现方案不代表 Tesla 的内部实现；本文不据显示效果判断驾驶安全性。</p>
+<h2 id="release">先确认版本，再讨论能力</h2>
+<p>Tesla 于 11 月 21 日宣布开始推送 FSD v15。可核对的首个版本为 <strong>FSD（Supervised）v15.0.1</strong>，对应车机软件版本 <strong>2026.38.6.11</strong>。开始推送不代表所有车型、硬件和地区都已开放。参见 <a href="https://www.youtube.com/watch?v=eNBqkc7V1nU">Tesla 官方发布</a>与<a href="https://www.notateslaapp.com/software-updates/version/2026.38.6.11/release-notes">车机更新说明存档</a>。</p>
+<p>这里的 Supervised 仍然重要。<a href="https://www.tesla.com/support/fsd">Tesla 官方说明</a>要求驾驶员持续监督，并明确指出这些功能不会使车辆成为完全自动驾驶汽车。</p>
+<p>对技术分析而言，也要区分两种证据：发布说明能证明厂商推出了什么功能；要判断功能在多大范围内可靠，还需要独立测试、统计口径和失败案例。</p>
+<h2 id="reality">一幅画面，可能包含三种不同的「真实」</h2>
+<p>传统环视系统会利用相机标定和几何变换，把多路图像映射到统一视角。它很适合呈现车身附近的路面，但对高于地面的物体，容易出现拉伸、错位或拼接问题。</p>
+<p>当虚拟摄像机进一步升高、移动，问题会变得更复杂。新视点可能看到车载摄像头没有直接拍到的表面：另一辆车的顶部、遮挡后的地面，或者建筑物的侧面。</p>
+<table><caption>生成画面中的三种信息来源</caption><thead><tr><th>信息</th><th>典型例子</th><th>应怎样理解</th></tr></thead><tbody><tr><td>当前观测</td><td>此刻拍到的车辆和路面</td><td>有直接视觉证据</td></tr><tr><td>历史观测</td><td>刚经过、现在已离开视野的区域</td><td>需要结合运动和时间更新</td></tr><tr><td>模型补全</td><td>从未拍到的表面或遮挡区域</td><td>合理的生成结果，未必是真实细节</td></tr></tbody></table>
+<p>三者可以在屏幕上融为一体，却不应在系统内部失去区别。</p>
+<p>例如，一辆车驶过路口。模型根据历史画面保留它的位置，属于时序估计；模型补出它未被拍到的车身表面，属于视觉补全。前者需要处理运动不确定性，后者需要处理观测缺失。</p>
+<p><strong>逼真的画面可能同时包含观测、推断与补全。</strong>这正是生成式驾驶界面的能力所在，也是评价它时必须保留的边界。</p>
+<h2 id="meanflow">MeanFlow 如何进入车载显示</h2>
+<p>Musk 在 11 月 22 日的<a href="https://x.com/elonmusk/status/2124458557525397780">技术说明</a>中，将车端版本描述为一个较小的条件 MeanFlow 模型，其条件来自近期 Tesla Universal Vision Encoder 的特征序列。此次能够读取的官方嵌入数据仅覆盖长帖开头，因此本文不采用转载中的完整参数量、生成帧数或芯片资源分配作为确定事实。</p>
+<p>可以先把视觉编码器理解为一层信息转换：它把多摄像头图像转成神经网络更容易处理的特征。这些特征可能编码物体、空间关系、运动和场景上下文。条件生成模型接收这些特征，再生成目标视点的画面。</p>
+<p>MeanFlow 解决的是生成过程中的计算问题。常见扩散或流模型通常需要多次调用网络，逐步完成生成；MeanFlow 学习时间区间内的平均速度场，使模型有机会用更少的网络求值完成生成。其<a href="https://arxiv.org/abs/2505.13447">原论文</a>验证了单步图像生成能力，但没有直接证明车载视频生成的实时性与可靠性。</p>
+<p>从方法走到车端产品，还需要解决：多摄像头信息是否一致，相邻帧中的物体是否稳定，新出现的障碍能否及时进入画面，虚拟视点变化时几何是否可信，以及夜间、雨天和遮挡条件下如何退化。</p>
+<p>因此，MeanFlow 是理解计算效率的一块拼图，不能替代对整个系统的解释。</p>
+<h2 id="branches">屏幕上的世界，与车辆的驾驶决策</h2>
+<p>下面是一种便于理解的系统结构。它是分析示意，不是 Tesla 官方网络图。</p>
+<div class="fsd-flow" role="img" aria-label="分析示意：多摄像头图像经过视觉表征后分成驾驶策略和条件生成两条路径；前者结合自车与导航生成轨迹，后者结合历史画面与虚拟视点生成驾驶可视化。">
+<div class="flow-source">多摄像头时序图像 → 视觉特征与时序表征</div>
+<div class="flow-branches"><div><strong>驾驶分支</strong><p>自车状态 + 导航目标</p><p>驾驶策略 → 轨迹与车辆执行</p></div><div><strong>显示分支</strong><p>历史画面 + 虚拟视点</p><p>条件生成 → 驾驶可视化</p></div></div><p class="flow-caption">行动意图可叠加到显示画面；图示不表示驾驶策略必须读取生成像素。</p></div>
+<p>这里最重要的是分支关系：<strong>驾驶策略与显示模型可以利用相关的视觉信息，承担不同任务。</strong>驾驶策略关心下一步怎样行动；显示模型关心怎样向人呈现场景。二者的训练目标、延迟预算和失败表现都可能不同。</p>
+<p>屏幕没有画出某个物体，不足以证明驾驶策略没有感知到它；屏幕画出了物体，也不足以证明策略已正确估计其距离、运动和风险。</p>
+<p>真正有价值的调试记录，应把原始观测、场景状态、计划轨迹、执行结果和生成画面对齐到同一时间轴。</p>
+<h2 id="latency">流畅，不一定意味着及时</h2>
+<p>生成式界面有一个容易被忽略的指标：信息年龄。帧率衡量播放是否连续；延迟衡量看到的内容距离真实观测已经过去多久。一段画面可以很流畅，同时持续落后于现实。</p>
+<p>假设车辆以 50 km/h 行驶，显示内容延迟 300 ms，那么这段时间内车辆已前进约：</p>
+<p class="fsd-equation">50 ÷ 3.6 × 0.3 ≈ 4.2 米</p>
+<p>这是用于说明时延影响的计算示例，不是 FSD v15 的实测值。</p>
+<p>工程上应该分别记录：<strong>显示延迟</strong>——相机曝光到对应像素呈现；<strong>驾驶延迟</strong>——相机曝光到相关执行器响应；<strong>预测补偿误差</strong>——系统对延迟期间运动的估计偏差。只展示平均帧率，很容易掩盖最影响体验和安全的长尾延迟。</p>
+<h2 id="behavior">驾驶升级真正难在哪里</h2>
+<p>公开车机说明提到，v15 改进了视觉编码器、导航与停车选择，以及道路标志、小动物、杂物、坑洞和积水等场景的处理。这些是厂商披露的升级方向，效果仍需分场景验证。参见<a href="https://www.notateslaapp.com/images/tesla-car-updates/2026.38/fsd-supervised-v1501.png">车机说明原图存档</a>。</p>
+<p>以坑洞为例，识别出路面异常，只是第一步。车辆还需要判断坑洞的位置与范围、左右轮是否会经过、当前速度下能否平稳减速，以及绕行会不会侵入旁车的空间。同一个坑洞，在空旷道路和旁边有骑行者的道路上，合理动作可能完全不同。</p>
+<p>积水更加典型。视觉可以帮助发现水面，却未必能可靠测出水深。系统必须在观测不足时调整行为，不能把视觉补全当成测量结果。</p>
+<p>这说明，驾驶能力的提升最终要落在闭环结果上：<strong>看到了什么，怎样估计风险，采取了什么动作，结果是否符合预期。</strong></p>
+<h2 id="safety">「25 倍提升」需要一个分母</h2>
+<p>Tesla <a href="https://www.youtube.com/watch?v=eNBqkc7V1nU">宣称</a>安全关键场景处理能力提升 25 倍，车机说明使用了关键接管率的表述。理解这一数字，首先需要知道比较的是什么。</p>
+<p class="fsd-equation">关键接管率 = 关键接管次数 ÷ 有效暴露量</p>
+<p>暴露量可以是里程、时间，也可以是某类危险场景的发生次数。不同定义，对应不同结论。即使分母相同，还需要控制道路类型、天气、交通密度、驾驶员行为和事件审核标准。在旧版本最薄弱的场景上取得显著改善，非常有价值；但不能直接换算成全道路事故率同比例下降。</p>
+<p>Tesla 的<a href="https://www.tesla.com/fsd-evidence-dashboard">安全证据页面</a>也承认，部分车队观察研究没有完全控制天气、光照、交通密度与场景复杂度，存在选择效应。该页面不是 v15 专项对照试验，却说明了这类统计应如何解读。</p>
+<p>因此，25 倍目前适合作为需要持续验证的厂商声明，而不宜直接写成「安全性提高 25 倍」。</p>
+<h2 id="reconstruction">如果自己做，先建立一个可信的三维世界</h2>
+<p>复现类似 Reality View 的效果，可以从公开技术出发。但要区分两个目标：做出相近的显示体验，与获得相近的驾驶能力，是不同规模的工程。</p>
+<p>对于显示系统，更容易调试的起点是：</p>
+<p class="fsd-equation">多摄像头输入 → 几何与运动估计 → 静态、动态分层 → 虚拟视点渲染 → 可选生成式修复</p>
+<p>先建立几何基线，有助于判断画面错误来自哪里：是标定、深度、目标运动，还是生成模型。</p>
+<p>3D Gaussian Splatting 是可选表示之一。它使用带有位置、形状、透明度和颜色等属性的三维高斯来表达场景，再从指定视点渲染。针对驾驶场景，<a href="https://arxiv.org/abs/2401.01339">Street Gaussians</a> 将动态车辆与背景分开建模；<a href="https://github.com/fangzhou2000/DrivingForward">DrivingForward</a> 则探索从稀疏环视输入直接预测高斯表示。</p>
+<p>这是一条可复现的工程路线，<strong>并不意味着 Tesla 的车端显示已经被证实采用 3DGS。</strong></p>
+<p>同时，高速渲染与实时重建也要区分。一个场景离线处理后能够快速播放，不代表系统能在车辆行驶过程中，以同样速度不断重建新环境。</p>
+<h2 id="generation">让生成模型改善画面，也给它明确约束</h2>
+<p>有了几何基线后，再加入生成模型，可以改善遮挡区域、纹理连续性与新视点表现。建议让它同时接收近期视觉特征、历史画面、目标视点和几何约束。训练时除了图像相似度，还要检查时序、几何与关键对象的一致性。</p>
+<p>尤其不能让整体画面质量掩盖小目标错误：一张图大部分区域都很漂亮，却漏掉路边行人，对驾驶界面而言仍然是严重失败。</p>
+<table><caption>显示系统的四类验收指标</caption><thead><tr><th>问题</th><th>验收重点</th></tr></thead><tbody><tr><td>画得像不像？</td><td>留出真实视点上的图像误差</td></tr><tr><td>位置对不对？</td><td>深度、重投影和目标位置误差</td></tr><tr><td>随时间稳不稳？</td><td>残影、身份跳变、遮挡恢复</td></tr><tr><td>信息新不新？</td><td>从曝光到显示的延迟分布</td></tr></tbody></table>
+<p>虚拟俯视通常没有天然真值，可以使用仿真、高质量离线重建和额外采集视点提供监督。但最终验收应保留独立观测，避免用同一个有误差的教师同时负责训练与评分。</p>
+<h2 id="interaction">点一下屏幕，让机器人过去</h2>
+<p>生成式场景也可能成为任务入口：用户不必理解坐标，只需要在画面上选择目标位置。真正的难点，是把屏幕上的点可靠地转换到物理世界：</p>
+<p class="fsd-equation">屏幕点 → 对应帧的虚拟相机 → 三维射线 → 可信表面交点 → 最新地图坐标 → 可达性检查</p>
+<p>如果点击区域来自模型补全，或者画面已经过期，落点就不能直接进入控制系统。玻璃、墙面、车身和地面也必须区分。</p>
+<p>这套机制对移动机器人同样有意义：人负责表达目标，系统负责坐标转换、几何验证与路径规划。界面可以直观，底层判断仍要可追溯。</p>
+<h2 id="loop">驾驶能力，需要另一套闭环</h2>
+<p>要进一步实现学习型驾驶，可以从视觉时序表征、多候选轨迹生成、约束检查和跟踪控制组成的研究系统起步。</p>
+<p>为什么需要多候选？因为一个场景可能同时允许等待、减速跟随和绕行。把多种合理行为平均成一条轨迹，未必仍然合理。</p>
+<p>公开研究中，<a href="https://github.com/OpenDriveLab/UniAD">UniAD</a> 展示了以规划为中心协调多个任务的路线；<a href="https://github.com/hustvl/DiffusionDrive">DiffusionDrive</a> 探索高效生成多模态驾驶轨迹。它们适合建立研究基线，但不代表 Tesla 的内部实现。</p>
+<p>训练后的模型还必须进入闭环：它的动作要改变后续位置、观测和其他参与者的反应。固定日志回放只能回答「面对这段录像，模型会输出什么」；闭环测试才能回答「执行这个动作之后，模型能否继续正确行动」。<a href="https://github.com/autonomousvision/navsim">NAVSIM</a> 可用于数据驱动评测，<a href="https://github.com/carla-simulator/carla">CARLA</a> 可用于构建交互式仿真场景，两者承担的验证角色有所不同。</p>
+<p>最终指标也应从轨迹误差扩展到碰撞、越界、路线完成、僵持、舒适性和失败恢复，并单独检查夜间、雨天、施工等困难子集。</p>
+<h2 id="prototype">从一个可验收的小系统开始</h2>
+<p>对于一个机器人研发团队，合理的首个目标可以限定为：在停车场或低速园区中，完成多摄像头动态场景重建、虚拟俯视、轨迹显示，以及受几何约束的目标点选择。</p>
+<p>这个原型的价值，不只在于演示效果。它应能说明每个区域来自何时的观测，哪些内容属于补全，动态目标如何更新，以及发生错误时系统怎样退化。</p>
+<p>当这些基础能够被测量、解释和回放，生成式界面才成为可靠的工程工具。屏幕可以帮助人理解机器周围的世界；机器是否能够正确行动，仍由另一条完整的闭环来证明。</p>
+
+<!-- navigation:start -->
+<nav class="note-nav" aria-label="笔记导航"><a href="../series/" data-library>返回笔记库</a><a href="./lingbot-vla2.html"><small>相关阅读</small>LingBot-VLA 2.0：从看懂指令到连续动作</a><a href="./vla-g2-deploy.html"><small>相关阅读</small>把大模型放在闭环外面</a></nav>
+<!-- navigation:end -->
+</article></main>
+ <footer class="site-footer wrap"><span>WangN2 · 机器人技术笔记</span><a href="../index.html">返回主页</a></footer>
+</body></html>
