@@ -376,7 +376,7 @@
     },
     {
       "slug": "fsd-v15-reality-view",
-      "title": "FSD v15：当汽车开始「重绘现实」",
+      "title": "FSD v15: 方案简述",
       "summary": "从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。",
       "date": "2026-11-30",
       "minutes": 10,

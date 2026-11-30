@@ -7,20 +7,20 @@
  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
  <meta property="og:type" content="article"><meta property="og:site_name" content="WangN2 · 机器人技术笔记"><meta property="og:locale" content="zh_CN">
- <meta property="og:title" content="FSD v15：当汽车开始「重绘现实」 · WangN2">
+ <meta property="og:title" content="FSD v15: 方案简述 · WangN2">
  <meta property="og:description" content="从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。">
  <meta property="og:url" content="https://wangn2.github.io/notes/fsd-v15-reality-view.html">
  <meta property="og:image" content="https://wangn2.github.io/assets/og.png">
  <meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
  <meta property="og:image:alt" content="WangN2 机器人技术笔记：让机器人知识，动起来。旁边是 G2 人形机器人整机渲染">
  <meta name="twitter:card" content="summary_large_image">
- <meta name="twitter:title" content="FSD v15：当汽车开始「重绘现实」 · WangN2">
+ <meta name="twitter:title" content="FSD v15: 方案简述 · WangN2">
  <meta name="twitter:description" content="从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。">
  <meta name="twitter:image" content="https://wangn2.github.io/assets/og.png">
  <meta property="article:published_time" content="2026-11-30"><meta property="article:modified_time" content="2026-11-30"><meta property="article:section" content="具身模型">
- <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"FSD v15：当汽车开始「重绘现实」","description":"从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。","url":"https://wangn2.github.io/notes/fsd-v15-reality-view.html","mainEntityOfPage":"https://wangn2.github.io/notes/fsd-v15-reality-view.html","inLanguage":"zh-CN","author":{"@type":"Person","name":"WangN2","url":"https://github.com/WangN2"},"publisher":{"@type":"Person","name":"WangN2"},"isPartOf":{"@type":"WebSite","name":"WangN2 · 机器人技术笔记","url":"https://wangn2.github.io/"},"about":["FSD v15","Reality View","MeanFlow","世界模型","自动驾驶"],"datePublished":"2026-11-30","dateModified":"2026-11-30"}</script>
+ <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"FSD v15: 方案简述","description":"从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。","url":"https://wangn2.github.io/notes/fsd-v15-reality-view.html","mainEntityOfPage":"https://wangn2.github.io/notes/fsd-v15-reality-view.html","inLanguage":"zh-CN","author":{"@type":"Person","name":"WangN2","url":"https://github.com/WangN2"},"publisher":{"@type":"Person","name":"WangN2"},"isPartOf":{"@type":"WebSite","name":"WangN2 · 机器人技术笔记","url":"https://wangn2.github.io/"},"about":["FSD v15","Reality View","MeanFlow","世界模型","自动驾驶"],"datePublished":"2026-11-30","dateModified":"2026-11-30"}</script>
  <!--/meta-->
- <title>FSD v15：当汽车开始「重绘现实」 · WangN2</title>
+ <title>FSD v15: 方案简述 · WangN2</title>
  <meta name="description" content="从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。">
  <link rel="stylesheet" href="../assets/site.css">
  <link rel="stylesheet" href="../assets/fsd-v15/article.css">
@@ -32,7 +32,7 @@
 <!-- breadcrumb:start -->
 <nav class="crumb" aria-label="当前位置"><a href="../series/" data-library>笔记库</a> › <a href="../series/?topic=%E5%85%B7%E8%BA%AB%E6%A8%A1%E5%9E%8B">具身模型</a></nav>
 <!-- breadcrumb:end -->
-<p class="eyebrow">NOTE 31 / 具身模型 · 生成式驾驶界面</p><h1>FSD v15：当汽车开始「重绘现实」</h1><p class="lede">从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。</p><div class="article-meta"><span><time datetime="2026-11-30">2026-11-30</time></span><span>约 10 分钟</span><span>具身模型</span><a class="series-link" href="../series/">全系列 ›</a></div><nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">本文目录</p><ol><li><a href="#release">先确认版本，再讨论能力</a></li><li><a href="#reality">一幅画面，可能包含三种不同的「真实」</a></li><li><a href="#meanflow">MeanFlow 如何进入车载显示</a></li><li><a href="#branches">屏幕上的世界，与车辆的驾驶决策</a></li><li><a href="#latency">流畅，不一定意味着及时</a></li><li><a href="#behavior">驾驶升级真正难在哪里</a></li><li><a href="#safety">「25 倍提升」需要一个分母</a></li><li><a href="#reconstruction">如果自己做，先建立一个可信的三维世界</a></li><li><a href="#generation">让生成模型改善画面，也给它明确约束</a></li><li><a href="#interaction">点一下屏幕，让机器人过去</a></li><li><a href="#loop">驾驶能力，需要另一套闭环</a></li><li><a href="#prototype">从一个可验收的小系统开始</a></li></ol></nav><p>FSD v15 最容易吸引注意的变化，是屏幕上的世界。</p>
+<p class="eyebrow">NOTE 31 / 具身模型 · 生成式驾驶界面</p><h1>FSD v15: 方案简述</h1><p class="lede">从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。</p><div class="article-meta"><span><time datetime="2026-11-30">2026-11-30</time></span><span>约 10 分钟</span><span>具身模型</span><a class="series-link" href="../series/">全系列 ›</a></div><nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">本文目录</p><ol><li><a href="#release">先确认版本，再讨论能力</a></li><li><a href="#reality">一幅画面，可能包含三种不同的「真实」</a></li><li><a href="#meanflow">MeanFlow 如何进入车载显示</a></li><li><a href="#branches">屏幕上的世界，与车辆的驾驶决策</a></li><li><a href="#latency">流畅，不一定意味着及时</a></li><li><a href="#behavior">驾驶升级真正难在哪里</a></li><li><a href="#safety">「25 倍提升」需要一个分母</a></li><li><a href="#reconstruction">如果自己做，先建立一个可信的三维世界</a></li><li><a href="#generation">让生成模型改善画面，也给它明确约束</a></li><li><a href="#interaction">点一下屏幕，让机器人过去</a></li><li><a href="#loop">驾驶能力，需要另一套闭环</a></li><li><a href="#prototype">从一个可验收的小系统开始</a></li></ol></nav><p>FSD v15 最容易吸引注意的变化，是屏幕上的世界。</p>
 <p>车辆周围不再只有抽象的车道线和交通参与者图标。新的 Reality View 尝试从车外的虚拟视点，连续呈现车辆、道路和周围环境，让驾驶者更直观地理解行驶场景。</p>
 <p>它带来一个值得追问的问题：<strong>车顶没有无人机，这幅画面从哪里来？</strong></p>
 <p>沿着这个问题往下看，会碰到三个不同的技术层次：摄像头如何理解环境，生成模型如何把环境画出来，以及驾驶策略如何决定下一步动作。理解 FSD v15，需要把这三件事分清楚。</p>
