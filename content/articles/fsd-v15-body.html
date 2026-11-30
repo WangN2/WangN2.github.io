@@ -1,11 +1,18 @@
 <p>FSD v15 把车载可视化推进到了一个新的问题域：系统需要从地面多摄像头观测，持续合成车外虚拟视点的视频，同时保持车辆、路面与驾驶意图在时间和空间上的一致性。这不是一次普通的界面换肤，而是<strong>条件生成模型、时序场景表征与实时系统</strong>的交叉问题。</p>
 <p>本文沿两条线展开：先根据公开资料分析 Reality View 的技术机制，再给出一条可实现、可测量的研究方案。后者覆盖数据、几何、生成、交互和规划，但不将原型效果等同于量产驾驶能力。</p>
-<p class="callout"><strong>证据边界 · 2026-11-30。</strong>标题沿用 FSD v15；已发布功能以 Tesla 官方信息为准。文中的架构图、张量接口、损失组合和工程预算均为本文提出的复现设计，不是 Tesla 内部实现，也不包含车端实测数据。</p>
+<p class="callout"><strong>证据边界 · 2026-11-30。</strong>标题沿用 FSD v15；已发布功能以 Tesla 官方信息为准。文中明确区分公开线索架构图与研究复现图；张量接口、损失组合和工程预算为本文提出的复现设计，不是 Tesla 内部实现，也不包含车端实测数据。</p>
 <h2 id="release">1. 已知事实与尚未公开的技术边界</h2>
 <p>Tesla 于 2026 年 11 月 21 日宣布 v15 开始推送，官方介绍将 Reality View 描述为从车上方虚拟相机连续生成的驾驶可视化，并披露导航起终段、目标检测等方面的更新。官方还宣称安全关键场景处理能力提升 25 倍，但没有在该发布介绍中给出足以复算这一比例的样本、分母和置信区间。参见 <a href="https://www.youtube.com/watch?v=eNBqkc7V1nU">Tesla 官方发布</a>。</p>
 <table><caption>公开事实不等于完整的系统规格</caption><thead><tr><th>层次</th><th>可以支持的判断</th><th>仍不能确定的内容</th></tr></thead><tbody><tr><td>产品发布</td><td>存在生成式虚拟视点显示；v15 开始分批推出</td><td>全部地区、硬件与车型的开放范围</td></tr><tr><td>技术说明</td><td>Musk 将车端模型描述为条件 MeanFlow，使用近期视觉编码器特征</td><td>完整拓扑、训练目标、数据配比和编译实现</td></tr><tr><td>公开论文</td><td>单步生成、动态高斯表示等机制可作为研究基础</td><td>Tesla 是否采用这些论文的具体实现</td></tr><tr><td>演示视频</td><td>能观察视觉连续性与交互表现</td><td>闭环安全、极端场景可靠性与统计改善幅度</td></tr></tbody></table>
 <p><a href="https://x.com/elonmusk/status/2124458557525397780">Musk 的技术帖</a>提供了条件 MeanFlow 与 Tesla Universal Vision Encoder 的关联线索。由于此次可直接读取的官方嵌入内容仅覆盖长帖开头，本文不把转载中的参数量、视频分块长度、帧率及芯片资源比例写成已核实规格。<a href="https://www.tesla.com/support/fsd">Tesla 的 FSD 说明</a>仍要求驾驶员持续监督；生成画面的质量不能改变这一使用边界。</p>
-<h2 id="architecture">2. 系统分解：共享表征，分离生成与行动</h2>
+<h2 id="cockpit">2. 座舱实拍：先看 Reality View 的真实呈现</h2>
+<p>下面三张图片来自公开发布的 v15 座舱画面，保留原图内容，并逐张标注来源。它们展示的是<strong>真实屏幕上运行的界面</strong>；屏幕中的外部场景本身是生成式可视化，不是车顶相机拍摄的视频。点击可放大查看，动态表现可进一步观看 <a href="https://www.youtube.com/watch?v=eNBqkc7V1nU">Tesla 官方演示</a>。</p>
+<h3>夜间城市：生成场景成为界面主体</h3><figure class="cockpit-photo"><a href="../assets/fsd-v15/cockpit-reality.jpg"><img src="../assets/fsd-v15/cockpit-reality.jpg" width="1200" height="675" loading="lazy" alt="座舱屏幕上的夜间街道、建筑、车辆与底部媒体控制区。"></a><figcaption>座舱实拍 1 · 图片来源：<a href="https://www.notateslaapp.com/news/5068/how-teslas-fsd-v15-reality-view-actually-works-video/">Not a Tesla App 原文配图</a>。原图未作生成式修改，权利归原作者所有。</figcaption></figure><p>画面以车外视点呈现街道和周围车辆，同时保留速度、导航和媒体控件。可以直观看到它与传统抽象车辆图标的差异；这张静态图不能用于测量显示延迟。</p>
+<h3>停车场：空间呈现与可选择位置</h3><figure class="cockpit-photo"><a href="../assets/fsd-v15/cockpit-parking.jpg"><img src="../assets/fsd-v15/cockpit-parking.jpg" width="1200" height="792" loading="lazy" alt="Reality View 显示停车楼、车位和多个白色箭头，左上方显示 Start Self-Driving。"></a><figcaption>座舱实拍 2 · 图片来源：<a href="https://www.notateslaapp.com/news/5073/most-impressive-fsd-v15-visualizations-garage-parking-lot-weather-more-videos/">Not a Tesla App 原文配图</a>。原图未作生成式修改，权利归原作者所有。</figcaption></figure><p>屏幕中的车位箭头把空间展示与交互入口联系起来。注意该帧左上角显示“Start Self-Driving”：它能够说明界面外观，不能单凭这一帧声称车辆正在自动泊车。</p>
+<h3>全屏地图：另一种座舱信息布局</h3><figure class="cockpit-photo"><a href="../assets/fsd-v15/cockpit-map.jpg"><img src="../assets/fsd-v15/cockpit-map.jpg" width="1200" height="675" loading="lazy" alt="驾驶舱整体视角，前方道路可见，中央屏幕采用全屏三维地图。"></a><figcaption>座舱实拍 3 · 图片来源：<a href="https://www.notateslaapp.com/news/5076/tesla-fsd-v15-lets-you-hide-fsd-visuals-with-map-view-and-calm-mode/">Not a Tesla App 原文配图</a>。原图未作生成式修改，权利归原作者所有。</figcaption></figure><p>这张画面同时保留挡风玻璃外的道路和车内屏幕，帮助理解座舱中的实际显示比例。屏幕显示的是导航地图，应与 Reality View 的生成场景区分。</p>
+<h3>公开线索下的技术架构</h3><p>把座舱效果映射回技术链路，目前可核对的核心是视觉编码器特征、条件 MeanFlow 与连续虚拟视点显示。下图按公开信息组织，不把未知的网络层次、三维表示或控制接口画成确定事实。后文另给出更细的研究复现架构。</p>
+<figure><a href="../assets/fsd-v15/tesla-architecture.png"><img src="../assets/fsd-v15/tesla-architecture.png" width="1440" height="1000" loading="lazy" alt="FSD v15 公开技术链路：摄像头观测进入 Tesla 视觉编码器，近期特征用于条件 MeanFlow，再生成 Reality View；驾驶网络的完整接口和模型细节仍未公开。"></a><figcaption>架构总览 · 依据 <a href="https://www.youtube.com/watch?v=eNBqkc7V1nU">Tesla 官方发布</a>与 <a href="https://x.com/elonmusk/status/2124458557525397780">Musk 技术说明</a>整理。它是公开线索关系图，不是官方发布的完整网络拓扑。</figcaption></figure>
+<h2 id="architecture">3. 系统分解：共享表征，分离生成与行动</h2>
 <p>设最近一段时间的多摄像头输入为 <em>I</em>，相机标定为 <em>K、T</em>，自车运动为 <em>E</em>。一种研究实现可以先构造场景表征 <em>Z</em>，再分别预测驾驶轨迹与目标视点画面：</p>
 \[ Z_t=E_\phi(I_{t-L:t}^{1:N},K,T,E_{t-L:t}) \]
 \[ \tau_{t:t+H}\sim\pi_\psi(\cdot\mid Z_t,s_t,g),\qquad \hat Y_t\sim p_\theta(\cdot\mid Z_t,q_t,h_{t-1}) \]
@@ -13,7 +20,7 @@
 <figure><a href="../assets/fsd-v15/architecture.png"><img src="../assets/fsd-v15/architecture.png" width="1440" height="820" alt="研究架构：同步图像和自车运动进入视觉表征，分别流向轨迹规划和虚拟视点生成；计划轨迹叠加到显示，生成像素不直接进入控制。"></a><figcaption>图 1 · 本文提出的研究架构。蓝色是行动链路，紫色是显示链路；每条消息都携带时间戳和坐标系。点击图片可查看原图。</figcaption></figure>
 <p>“共享表征”也不要求同一个张量无差别供给全部任务。规划更依赖物体相对位置、运动和通行约束；显示还要保留纹理、颜色与遮挡细节。实际原型可以使用共享主干加任务适配器，并观察联合训练时的梯度冲突。如果增加重建损失提升了画质，却降低小目标召回或轨迹质量，就需要调整共享层级、损失权重，甚至冻结驾驶主干。</p>
 <p>此外，生成图像本身不是场景状态的完整解释。它画出一辆车，不意味着规划器正确估计了车速；它省略一处纹理，也不意味着驾驶分支没有相关特征。调试时应关联原始图像、目标状态、候选轨迹、选中轨迹与生成结果，而不是仅保存屏幕录像。</p>
-<h2 id="geometry">3. 观测几何：新视点为何必然涉及推断</h2>
+<h2 id="geometry">4. 观测几何：新视点为何必然涉及推断</h2>
 <p>对像素齐次坐标 <em>p</em>，若其相机坐标深度为 <em>d</em>，则反投影与虚拟视点重投影可以写成：</p>
 \[ X_c=dK^{-1}p,\qquad X_w=T_{w\leftarrow c}X_c,\qquad \tilde p_v\sim K_vT_{v\leftarrow w}X_w \]
 <p>这个表达式看似简单，却直接暴露三个误差源：深度误差使点落在错误表面；外参或位姿误差造成多摄像头错位；时间不同步使运动目标在各路图像中处于不同位置。以上变换采用齐次坐标约定，最后需要除以投影深度，得到二维像素。</p>
@@ -22,7 +29,7 @@
 <h3>时间对齐先于画面增强</h3>
 <p>若目标相对速度为 10 m/s，相机间存在 20 ms 的时差，仅平移一项就产生约 0.2 m 的位置差。这是数量级示例。rolling shutter 还会使同一张图不同扫描行对应不同姿态，快速转弯时单一刚体变换不能完全消除形变。数据管线应保存曝光时间、标定版本及位姿插值依据，再决定是否进行逐行补偿。</p>
 <p>静态点可以通过自车运动投影到当前坐标；动态点还需要物体运动模型。若将动态车辆当作背景不断融合，局部地图会留下多个“车影”。因此时序记忆至少应区分静态背景、带身份的动态实例以及未确认区域，并为过期证据设置失效或降权机制。</p>
-<h2 id="meanflow">4. 条件 MeanFlow：从瞬时速度到区间位移</h2>
+<h2 id="meanflow">5. 条件 MeanFlow：从瞬时速度到区间位移</h2>
 <p><a href="https://arxiv.org/abs/2505.13447">MeanFlow 原论文</a>的关键是学习区间平均速度，而不是仅学习瞬时速度。以下采用数据位于 <em>t=0</em>、噪声位于 <em>t=1</em> 的约定；<em>t</em> 是生成过程的时间变量，不是车辆时钟。</p>
 \[ z_t=(1-t)x+t\epsilon,\qquad v_{\rm cond}=\epsilon-x \]
 \[ u(z_t,r,t)=\frac{1}{t-r}\int_r^t v(z_\tau,\tau)\,d\tau,\qquad z_r=z_t-(t-r)u(z_t,r,t) \]
@@ -34,44 +41,44 @@
 <p>下面是复现方案，而非原论文或 Tesla 的已披露配置。令目标视频潜变量为 <em>x∈R<sup>F×C×H×W</sup></em>，条件包含多摄像头时序特征、虚拟位姿、历史潜变量，以及可选的深度和可见性掩码。模型不仅要在单帧内组织空间，还要约束同一个实例跨帧的位置、形状与身份。</p>
 <p>训练与部署分布必须一致。训练时总给真实上一帧，部署时却递归输入生成上一帧，会产生误差累积。可在训练中混合真实历史、模型历史与受扰动历史；在推理中定期以最新观测重新锚定，避免生成记忆逐渐覆盖传感器证据。对新出现行人等短暂事件，还要单独测试刷新响应，不能只评估静态背景的连续性。</p>
 <p>视频分块长度也是系统参数。更长的块有利于摊薄固定开销，但可能增加首次出帧等待、历史依赖和状态过期程度。是否能在整块完成前输出帧取决于模型及解码结构，不能把生成帧数除以耗时直接当成实时响应能力。</p>
-<h2 id="representation">5. 复现选型：显式几何与隐式生成如何配合</h2>
+<h2 id="representation">6. 复现选型：显式几何与隐式生成如何配合</h2>
 <p>从相机特征直接生成虚拟视点视频，接口最简，但几何错误与生成错误容易混在一起。对于需要调试、点击交互和可解释回放的原型，我建议先建立显式几何基线，再加入受约束的生成增强。</p>
 <table><caption>三种研究路线的取舍；并非 Tesla 实现判断</caption><thead><tr><th>路线</th><th>主要优势</th><th>主要代价</th></tr></thead><tbody><tr><td>特征 → 条件视频生成</td><td>表达灵活，纹理与补全能力强</td><td>尺度、遮挡和可交互几何难以直接核验</td></tr><tr><td>深度／场景表示 → 渲染</td><td>投影关系清楚，可输出深度与可见性</td><td>盲区、反光和稀疏观测下容易出现空洞</td></tr><tr><td>几何渲染 → 条件修复</td><td>容易保留证据链并定位误差</td><td>模块与调度更复杂，需要防止修复改变几何</td></tr></tbody></table>
 <p>若采用高斯场景表示，每个基元可保存均值、协方差、透明度与颜色参数。<a href="https://arxiv.org/abs/2401.01339">Street Gaussians</a> 将背景与动态车辆分别建模，展示了动态道路场景的高效渲染路线；但它的场景优化与渲染是不同阶段。论文中的渲染帧率不能直接当作在线重建吞吐。<a href="https://github.com/fangzhou2000/DrivingForward">DrivingForward</a> 提供了从稀疏环视输入前馈预测高斯表示的另一种起点。</p>
 <p>本文建议将背景高斯保存在局部世界坐标中，把动态实例保存在各自规范坐标中，再按当前物体位姿变换到场景。这样可以分别更新背景和物体，减少动态残影。系统还需要限制局部地图范围、淘汰长期不可见基元，并为位置或身份不确定的实例保留多种假设，而非立即烘焙到静态背景。</p>
 <p>高斯的透明度表达渲染贡献，<strong>不是已校准的观测置信度</strong>。可靠性元数据应单独保存，例如最近观测时间、支持它的相机数量、重投影残差与证据类型。否则一个视觉上不透明的补全物体，可能被交互层误判为确定存在。</p>
-<h2 id="training">6. 训练设计：把外观损失与物理一致性分开</h2>
+<h2 id="training">7. 训练设计：把外观损失与物理一致性分开</h2>
 <p>新视点训练的第一道难题是真值。真实车载相机只能提供已有视角；俯视真值通常来自额外采集、仿真或离线重建。三种来源各有偏差：额外相机覆盖有限，仿真存在域差异，离线教师可能继承位姿和重建错误。训练集应记录监督来源，评测集则尽量保留独立真实观测。</p>
 <p>下面给出一组可用于混合路线的设计目标。它不是 MeanFlow 原论文的完整训练配方；各辅助项作用于解码结果或几何分支，会增加训练计算量，不能在不做消融的情况下直接全部打开：</p>
 \[ \mathcal L=\mathcal L_{\rm MF}+\lambda_g\mathcal L_{\rm geo}+\lambda_t\mathcal L_{\rm temp}+\lambda_o\mathcal L_{\rm object} \]
 <p><strong>几何项</strong>在有有效深度或对应关系的像素上监督深度、投影或轮廓，避免虚拟视角变化时物体漂移。<strong>时序项</strong>利用运动补偿比较相邻帧，必须排除遮挡、新显露区域和不可信运动，否则会奖励拖影。<strong>对象项</strong>对行人、骑行者和小障碍单独赋权，防止大量道路与天空像素淹没关键对象误差。</p>
 <p>对于几何可见区域，修复模块可预测受掩码控制的残差；对无直接证据的区域，则保留“生成补全”标签。即使加入几何损失，也不能保证模型永不改变边界。应在输出侧比较修复前后的实例轮廓与投影位置，出现较大偏移时回退到基础渲染。</p>
 <p>数据切分必须以路线、采集序列或场景为单位，不能把同一段连续视频的相邻帧随机分到训练和测试。否则模型可能只是复用了背景与轨迹，指标看起来很好，却无法说明它能处理新地点。</p>
-<h2 id="runtime">7. 车端运行：时延、吞吐与资源隔离</h2>
+<h2 id="runtime">8. 车端运行：时延、吞吐与资源隔离</h2>
 <p>总延迟至少包含采集与同步、编码、排队、生成、解码、合成及显示。流水线可以提高吞吐，却不自动降低单条观测的信息年龄。评测应记录曝光到首个对应显示像素的时间，并报告分位数；仅报告模型推理耗时会漏掉排队和显示等待。</p>
 \[ T_{\rm display}=T_{\rm capture}+T_{\rm encode}+T_{\rm queue}+T_{\rm generate}+T_{\rm decode}+T_{\rm present} \]
 <p>假设车辆速度为 <em>v</em>，观测年龄为 <em>Δt</em>，最简单的未补偿位移尺度是 <em>vΔt</em>。它不是实际屏幕误差，而是说明过期信息必须通过预测与坐标变换处理。运动补偿可以消除部分自车位移，却不能消除新目标出现、制动或转向造成的预测误差。</p>
 <figure><a href="../assets/fsd-v15/latency.png"><img src="../assets/fsd-v15/latency.png" width="1440" height="820" loading="lazy" alt="示例分析图：20、50、100公里每小时下，观测年龄从0到500毫秒对应的未补偿位移线性增加；50公里每小时、300毫秒对应4.17米。非FSD实测。"></a><figcaption>图 4 · 解析示例：d=vΔt，不是 FSD 延迟测量，也不等于经过运动补偿后的定位误差。生成帧率再高，也不能消除输入信息过期。</figcaption></figure>
 <p>资源预算不能只看参数量。每十亿参数在 FP16 下，权重本身约占 2 GB（十进制），还不包含激活、注意力缓存、视频潜变量、编译工作区和双缓冲。量化可以减少部分开销，但算子支持、反量化代价、带宽竞争与画质退化都要测量；不能从权重体积推导固定帧率。</p>
 <p>原型应为驾驶链路保留优先级，限制显示任务的并发和队列深度；超时后丢弃旧任务或降低分辨率，避免越积越慢。降级路径可以是基础几何渲染与轨迹叠加。即使显示被暂停，规划和控制也应能按自己的时限运行。是否真正实现资源隔离，要用峰值负载下的驾驶延迟分布验证。</p>
-<h2 id="interaction">8. 从屏幕点击到可执行目标</h2>
+<h2 id="interaction">9. 从屏幕点击到可执行目标</h2>
 <p>点击交互要求画面与几何共享同一版本。用户选中的像素应先定位到所显示帧的相机内参、位姿和时间戳，再与可信几何求交。只保存最新相机状态，会把旧画面的点击错误地解释为当前视角。</p>
 \[ r_w(\lambda)=o_w+\lambda R_{w\leftarrow v}K_v^{-1}[u,v,1]^\top,\qquad \lambda>0 \]
 <p>射线与地面求交只适用于局部地面假设成立的区域。坡道、台阶、墙面、玻璃和车身需要真实表面或语义约束；与平面接近平行的射线还会放大深度误差。求得世界坐标后，应检查该区域是否仍可通行，是否属于动态物体，以及定位漂移后是否需要重新投影。</p>
 <p>因此交互接口不应只输出一个三维点，而应输出目标点、坐标系、观测时间、几何来源、置信度和有效范围。规划器可以拒绝补全区、过期区或不可达区，再要求用户选择可验证的位置。</p>
-<h2 id="planning">9. 驾驶方案：候选轨迹、约束与闭环</h2>
+<h2 id="planning">10. 驾驶方案：候选轨迹、约束与闭环</h2>
 <p>若进一步复现行动能力，系统可从“视觉表征 → 多候选轨迹 → 可行性检查 → 跟踪控制”起步。<a href="https://github.com/OpenDriveLab/UniAD">UniAD</a> 可作为以规划组织感知预测任务的研究参考；<a href="https://github.com/hustvl/DiffusionDrive">DiffusionDrive</a> 提供生成多模态轨迹的公开基线。两者都不应被写作 Tesla v15 的网络结构。</p>
 <p>多候选的意义在于保留行为分支。面对道路障碍，减速等待和绕行可能都合理，直接对两种专家轨迹回归平均值，可能得到穿过障碍的路径。生成候选后，还需要根据动态占据、规则、进度与舒适性排序，并以车辆运动学及执行能力检查可行性。</p>
 \[ \tau^*=\underset{\tau\in\mathcal C_{\rm feasible}}{\arg\min}\;\bigl(w_rJ_{\rm risk}+w_pJ_{\rm progress}+w_cJ_{\rm comfort}\bigr) \]
 <p>这只是研究接口。硬性约束不宜全部塞进一个可被进度收益抵消的软代价；若可行集合为空，应进入明确的减速或停止策略。执行端可采用带转向、加速度与变化率限制的跟踪控制器，并持续回传实际状态。规划轨迹与实际执行存在偏差时，下一次预测应基于真实车辆状态更新。</p>
 <p>以坑洞为例，困难不仅是分类：还要估计凹陷位置与不确定性，计算轮迹覆盖，判断减速距离和横向避让空间，再考虑旁车及骑行者。对于积水，图像中的水面外观通常不足以确定水深；策略应把不可观测量留作不确定性，而不是依赖生成画面补出的细节做决策。</p>
-<h2 id="evaluation">10. 验收：从像素指标到闭环证据</h2>
+<h2 id="evaluation">11. 验收：从像素指标到闭环证据</h2>
 <p>显示与驾驶应分别验收，再做联合压力测试。离线像素相似度能发现外观退化，却很容易被大面积背景主导；平均轨迹误差也可能掩盖低频但严重的危险动作。下表是一套建议的测试矩阵。</p>
 <table><caption>建议记录的指标与对应测试；这里没有虚构实验结果</caption><thead><tr><th>层次</th><th>主要指标</th><th>针对性测试</th></tr></thead><tbody><tr><td>新视点显示</td><td>真实留出视角的 PSNR／LPIPS，关键实例轮廓和位置误差</td><td>视角升高、遮挡显露、近距离行人</td></tr><tr><td>时序一致性</td><td>运动补偿残差、目标身份跳变、新目标显示响应时间</td><td>横穿、急转弯、目标突然出现</td></tr><tr><td>交互</td><td>目标落点误差、无效点击拒绝率、可达性误判率</td><td>坡道、玻璃、补全区域、旧帧点击</td></tr><tr><td>实时系统</td><td>曝光到显示／执行的 P50、P95、P99，超时与丢帧率</td><td>峰值负载、降频、多任务竞争</td></tr><tr><td>闭环驾驶</td><td>碰撞、越界、路线完成、僵持、舒适性</td><td>交互式场景、初始状态扰动、困难天气</td></tr></tbody></table>
 <p><a href="https://github.com/autonomousvision/navsim">NAVSIM</a> 提供数据驱动的评测工具，但应明确所用版本和反应模型；其非反应式或伪仿真评测不能等价替代完整的多智能体交互。<a href="https://carla-ue5.readthedocs.io/en/latest/">CARLA</a> 可构建动作影响后续观测的交互式仿真，不过仿真通过也不能自动推出真实道路可靠性。</p>
 <p>一个有效的消融顺序是：几何基线 → 加入时序记忆 → 加入生成修复 → 加入历史重锚定。每次同时报告画质、关键对象误差与延迟。如果画质提高而小目标消失率上升，或者时序更稳定却对新障碍响应更慢，就说明优化方向有冲突。</p>
 <p>安全统计还需要暴露量。设新旧版本事件数为 <em>k₁、k₀</em>，对应暴露量为 <em>E₁、E₀</em>，改善比例可写作 <em>(k₀/E₀)/(k₁/E₁)</em>。没有相同事件定义、道路分布及审核规则，这个比值无法解释。零事件也不意味着零风险；在简单 Poisson 假设下，零事件对应的单侧 95% 率上界约为 <em>3/E</em>，这是由 <em>exp(−λE)=0.05</em> 得到的统计示例，真实道路相关性还会使该简化假设失效。</p>
-<h2 id="implementation">11. 可交付的实现路线与模块接口</h2>
+<h2 id="implementation">12. 可交付的实现路线与模块接口</h2>
 <p>首阶段建议限定到停车场或低速园区的研究环境，以“能够解释并复现错误”为验收原则。下面的接口与阶段安排是本文建议，不是已完成的实现或性能承诺。</p>
 <table><caption>最小数据契约</caption><thead><tr><th>消息</th><th>必需内容</th></tr></thead><tbody><tr><td>SensorPacket</td><td>图像、逐相机时间戳、标定版本、自车位姿及其不确定性</td></tr><tr><td>SceneState</td><td>局部坐标系、背景表示、动态实例、证据类型、最近观测时间</td></tr><tr><td>RenderPacket</td><td>RGB、深度、可见性、生成区域掩码、虚拟位姿、场景版本</td></tr><tr><td>PlanPacket</td><td>候选及选中轨迹、约束检查结果、有效时间窗、降级状态</td></tr></tbody></table>
 <h3>阶段 A：先获得可复现的几何基线</h3>
@@ -83,5 +90,5 @@
 <h3>阶段 D：单独验证驾驶闭环</h3>
 <p>在交互式仿真中接入轨迹生成、约束检查与执行反馈，开展状态扰动和失败恢复测试。显示生成模块开关前后，驾驶行为和时延分布都应被比较，以识别共享计算造成的负面影响。</p>
 <p>FSD v15 值得关注的技术方向，是把时序视觉表征进一步用于连续生成式交互。但一个可信的复现项目，最终交付的不只是可播放的俯视视频：它还应能回答<strong>每个对象来自什么证据、每帧信息有多旧、每次点击落在哪里，以及每条轨迹执行后发生了什么</strong>。</p>
-<h2 id="references">12. 参考资料与复现入口</h2>
+<h2 id="references">13. 参考资料与复现入口</h2>
 <ol class="references"><li><a href="https://www.youtube.com/watch?v=eNBqkc7V1nU">Tesla · Introducing Tesla Self-Driving V15</a>：产品发布与能力声明。</li><li><a href="https://x.com/elonmusk/status/2124458557525397780">Elon Musk · Reality View 技术说明</a>：条件 MeanFlow 线索，本文未将无法直接核对的长帖细节作为规格。</li><li><a href="https://arxiv.org/abs/2505.13447">Geng 等 · Mean Flows for One-step Generative Modeling</a>：平均速度场、训练恒等式与单步采样。</li><li><a href="https://arxiv.org/abs/2401.01339">Yan 等 · Street Gaussians</a>：动态道路场景的显式高斯表示。</li><li><a href="https://github.com/fangzhou2000/DrivingForward">DrivingForward 官方实现</a>：稀疏环视输入的前馈高斯重建。</li><li><a href="https://github.com/OpenDriveLab/UniAD">UniAD 官方实现</a>与<a href="https://github.com/hustvl/DiffusionDrive">DiffusionDrive 官方实现</a>：规划系统与多模态轨迹研究基线。</li><li><a href="https://github.com/autonomousvision/navsim">NAVSIM</a>与<a href="https://carla-ue5.readthedocs.io/en/latest/">CARLA 文档</a>：评测与交互仿真入口，使用时需固定版本和设置。</li></ol>

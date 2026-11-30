@@ -379,7 +379,7 @@
       "title": "FSD v15: 方案简述",
       "summary": "从时空几何与条件 MeanFlow，到训练目标、车端调度和闭环评测：以公式、技术图解与模块接口展开 FSD v15 的分析及复现方案。",
       "date": "2026-11-30",
-      "minutes": 16,
+      "minutes": 18,
       "category": "models",
       "topics": [
         "具身模型",
