@@ -1,0 +1,22 @@
+const fs=require('node:fs'),path=require('node:path'),katex=require('katex');
+const root=path.join(__dirname,'..');
+const file=path.join(root,'site/notes/fsd-v15-reality-view.html');
+let article=fs.readFileSync(file,'utf8');
+let body=fs.readFileSync(path.join(root,'content/articles/fsd-v15-body.html'),'utf8');
+const headings=[...body.matchAll(/<h2 id="([^"]+)">([^<]+)<\/h2>/g)];
+body=body.replace(/\\\[([\s\S]*?)\\\]/g,(_,tex)=>katex.renderToString(tex,{displayMode:true,throwOnError:true,output:'htmlAndMathml'}));
+const toc='<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">本文目录</p><ol>'+headings.map(([,id,title])=>`<li><a href="#${id}">${title}</a></li>`).join('')+'</ol></nav>';
+article=article.slice(0,article.indexOf('<nav class="toc"'))+toc+body+'\n'+article.slice(article.indexOf('<!-- navigation:start -->'));
+if(!article.includes('katex.min.css'))article=article.replace('<link rel="stylesheet" href="../assets/reading.css">','<link rel="stylesheet" href="../assets/reading.css">\n<link rel="stylesheet" href="../assets/katex/katex.min.css">');
+const summary='从时空几何与条件 MeanFlow，到训练目标、车端调度和闭环评测：以公式、技术图解与模块接口展开 FSD v15 的分析及复现方案。';
+const old='从 Reality View、条件 MeanFlow 到场景重建与驾驶闭环：区分生成画面、驾驶决策和安全证据，给出可复现的工程路线。';
+article=article.replaceAll(old,summary);
+const stripped=article.slice(article.indexOf('<article'),article.indexOf('</article>')).replace(/<div class="article-meta">[\s\S]*?<\/div>/,'').replace(/<nav class="toc"[\s\S]*?<\/nav>/,'').replace(/<math[\s\S]*?<\/math>/g,' ').replace(/<[^>]+>/g,' ');
+const minutes=Math.ceil((stripped.match(/[\u4e00-\u9fff]/g)||[]).length/400+(stripped.match(/[A-Za-z][A-Za-z0-9_.+-]*/g)||[]).length/220);
+article=article.replace(/约 \d+ 分钟/,`约 ${minutes} 分钟`);
+fs.writeFileSync(file,article);
+const inventory=path.join(root,'content/notes.json');
+const data=JSON.parse(fs.readFileSync(inventory,'utf8'));
+function visit(x){if(Array.isArray(x))x.forEach(visit);else if(x&&typeof x==='object'){if(x.slug==='fsd-v15-reality-view'){x.minutes=minutes;x.summary=summary;}Object.values(x).forEach(visit);}}
+visit(data);fs.writeFileSync(inventory,JSON.stringify(data,null,2)+'\n');
+console.log(`Rendered FSD article: ${headings.length} sections, ${minutes} minutes`);
