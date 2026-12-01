@@ -1,0 +1,63 @@
+<p class="lede">图像和文字走一条支路，机器人状态与带噪动作走另一条。两支每层各自生成 Q/K/V，共同做一次注意力，再回到各自的网络继续加工。沿着这条路线，就能读懂 <code>QwenvlWithExpertV2Model.forward</code>。</p>
+<p>刚看源码时，最容易迷失在几次 <code>cat</code>、两次 decoder layer 调用和缓存开关里。我们先把它们画成路线图，再把数字放回图里。本文讨论一个固定实现及核查配置；π0、GR00T 可以帮助联想架构，但不能替代这里的代码事实。</p>
+<nav class="toc" aria-label="本文目录"><p class="toc-title">本文目录</p><ol><li><a href="#streams">两支网络，一次联合注意力</a></li><li><a href="#qkv">Q、K、V 分别在做什么</a></li><li><a href="#shapes">为什么 2560 和 768 也能放在一起</a></li><li><a href="#visibility">亲手点一下：谁能看谁</a></li><li><a href="#positions">位置、拆分、残差和 FFN</a></li><li><a href="#training">训练怎样学，推理怎样缓存</a></li><li><a href="#source">回到源码与核查边界</a></li><li><a href="#exercise">用四个 token 检查理解</a></li></ol></nav>
+<h2 id="streams">两支网络，一次联合注意力</h2>
+<p>先把 <strong>token 当成一个信息格子</strong>：每个格子装着一串数字。前缀支路接收图像特征、语言，以及配置启用的辅助查询 token；动作专家接收 state token 和带噪动作 token。图像在这里已经经过视觉编码，并非把原始像素直接送进文本 decoder。</p>
+<figure><img src="../assets/vla-forward/layer.svg" width="1440" height="1220" alt="双支路一层流程：各自生成QKV，沿token轴拼接，旋转QK并联合注意，再拆回各自输出投影、残差和FFN。"><figcaption>蓝色是前缀，橙色是动作专家，紫色是联合计算。箭头表示数据依赖，不表示所有 token 互相可见。</figcaption></figure>
+<p>看图时先只找三个位置：上方两条独立支路，中间共同的注意力，下方拆开的输出支路。<strong>共用一次注意力计算，不等于共用投影参数或 FFN。</strong>两边的权重各自学习。</p>
+<p>图画的是一层。核查配置下，文本 decoder 和动作专家都是 36 层；这个过程以不同层参数依次重复。视觉编码器的 24 层是另一段网络，不能把它也叫成这 36 层。</p>
+<h2 id="qkv">Q、K、V 分别在做什么</h2>
+<p>每个 token 都用自己所属支路的投影参数生成三份表示。可以先把 Q 理解成“我想找什么”，K 理解成“我这里有什么线索”，V 理解成“真正供别人读取的内容”。这是便于记忆的解释，不代表网络里有人为编写的问题或标签。</p>
+<ul><li><strong>Q（Query，查询）：</strong>属于正在更新的 token，用它对其他 token 的 K 打分。</li><li><strong>K（Key，键）：</strong>决定自己的内容与这个查询有多匹配。</li><li><strong>V（Value，值）：</strong>按匹配得分转成的权重，被加权汇总到查询 token 的更新结果里。</li></ul>
+<p>例如，一个动作 token 可能需要根据画面里的物体位置调整动作。它的 Q 可以匹配某些图像 token 的 K，再读取这些 token 的 V。这个例子帮助理解信息读取；不能据此断言某个注意力头一定专职识别物体。</p>
+<div class="formula">单个查询头：scores = QKᵀ / √128；屏蔽不允许的 key；weights = softmax(scores)；output = weights · V。</div>
+<p>“共同做注意力”的意思是：查询可以在允许的范围内，读取两条支路提供的键和值。它不是把两支 hidden 向量直接相加，也不是先跑完全部前缀层、再在联合训练路径里跑全部专家层。</p>
+<h2 id="shapes">为什么 2560 和 768 也能放在一起</h2>
+<p>设 batch 为 B，前缀长度为 P，后缀长度为 S。每个前缀 token 的 hidden 有 2560 个数，每个后缀 token 有 768 个数。<strong>这两个宽度不同，不能直接沿 token 轴拼 hidden。</strong>代码先把它们分别投影到兼容的注意力头布局。</p>
+<figure><img src="../assets/vla-forward/shapes.svg" width="1440" height="590" loading="lazy" alt="前缀hidden宽2560、动作hidden宽768，经各自投影，都得到32个128维Q头和8个128维KV头。"><figcaption>P、S 是两路 token 数量。hidden 宽度与所有 Q 头合起来的宽度是不同概念。</figcaption></figure>
+<p>两支 Q 都是 32 个头、每头 128 维；两支 K/V 都是 8 个头、每头 128 维。这就是可以拼接的条件。GQA 让每 4 个 Q 头对应一组 KV 头，减少 KV 的存储与读取量。</p>
+<pre><code>前缀 Q: [B, P, 32, 128]     动作 Q: [B, S, 32, 128]
+前缀 K: [B, P,  8, 128]     动作 K: [B, S,  8, 128]
+前缀 V: [B, P,  8, 128]     动作 V: [B, S,  8, 128]
+
+沿 dim=1，也就是 token 轴拼接：
+Q: [B, P+S, 32, 128]
+K: [B, P+S,  8, 128]
+V: [B, P+S,  8, 128]</code></pre>
+<p>想象两队人各自把资料整理成同样格式，然后把格子排成一个长队：排队后格子总数变了，单个头的维度没变。768 维 hidden 能投影出 4096 维 Q，并不矛盾；投影矩阵本来就允许改变宽度。</p>
+<h2 id="visibility">亲手点一下：谁能看谁</h2>
+<p>排在同一个队列里，不代表能任意读取。<strong>mask 是读取权限表</strong>：行是发出 Q 的 token，列是它想读取的 K/V。核查配置启用了 <code>vlm_causal=true</code>，前缀内部按因果顺序读取；动作块内部双向读取。</p>
+<p>先看两个前缀 P1、P2 和两个动作 A1、A2。下面省略 state，所有 token 都有效。点击按钮切换提问者；“可读取”仅表示权限允许，实际分配多少权重仍由 Q/K 决定。</p>
+<div class="vla-demo" id="vla-demo"><div class="vla-controls" role="group" aria-label="选择发出Query的token"><button type="button" data-query="0" aria-pressed="false">P1 提问</button><button type="button" data-query="1" aria-pressed="false">P2 提问</button><button type="button" data-query="2" aria-pressed="true">A1 提问</button><button type="button" data-query="3" aria-pressed="false">A2 提问</button></div><div class="vla-sources"><div data-key="0">P1 · K/V<strong>可读取</strong></div><div data-key="1">P2 · K/V<strong>可读取</strong></div><div data-key="2">A1 · K/V<strong>可读取</strong></div><div data-key="3">A2 · K/V<strong>可读取</strong></div></div><p id="vla-query-detail" aria-live="polite">A1 的 Q 可读取 P1、P2、A1、A2 的 K/V。</p></div>
+<div class="vla-table"><table class="coordinates"><caption>可见性矩阵：行是 query，列是 key；✓ 允许，× 屏蔽</caption><thead><tr><th scope="col">Q ↓ / K →</th><th scope="col">P1</th><th scope="col">P2</th><th scope="col">A1</th><th scope="col">A2</th></tr></thead><tbody><tr><th scope="row">P1</th><td>✓</td><td>×</td><td>×</td><td>×</td></tr><tr><th scope="row">P2</th><td>✓</td><td>✓</td><td>×</td><td>×</td></tr><tr><th scope="row">A1</th><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr><tr><th scope="row">A2</th><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr></tbody></table></div>
+<p>A1 能读 A2，是因为整个带噪动作块共同去噪。A2 是待更新的带噪表示，并不是已经知道的正确未来动作。反过来，P2 无法读 A1 或 A2，因此动作信息不会回写前缀。</p>
+<p>代码用一维 block 起始标记构造权限：先累加为 block 编号，再判断 <code>key_block &lt;= query_block</code>，最后结合 padding 有效性。这里可等价写成 block 编号 <code>[1,2,3,3]</code>。真实 suffix 包含 state，序列变成 <code>P1,P2,State,A1,A2</code>，编号为 <code>[1,2,3,4,4]</code>：state 可以看前缀和自己，不能看动作；动作可以看前缀、state 和全部动作。</p>
+<p>这个限制在每层都保持，所以也不能通过多层传播把动作信息绕回前缀。若改成非因果前缀配置，前缀内部的矩阵会变化；padding 和额外的未来查询屏蔽选项也可能进一步收紧权限。不要把这张表当成所有配置的统一规则。</p>
+<h2 id="positions">位置、拆分、残差和 FFN</h2>
+<p><strong>位置编码回答“在哪里”，mask 回答“能不能读”。</strong>二者分工不同。这里在拼接后调用 Qwen3-VL 的 mRoPE，同时旋转两支的 Q/K，V 不旋转。前缀位置来自图像网格及文本，使用三个坐标轴；后缀从有效前缀的最大位置之后继续编号，把同一个一维位置复制到三个轴。</p>
+<p>因此专家在这条联合路径里也使用这一处 mRoPE。不能因为专家配置中还有 RoPE 字段，就断言它在这里另跑了一套独立位置编码。参数 <code>vlm_position_ids</code> 虽出现在签名里，这个目标 <code>forward</code> 函数体没有使用它。</p>
+<p>注意力完成后，每个 query token 得到一个合并 32 个头的 4096 维结果。代码按原边界切开：前 P 个结果回前缀，其余回专家。两支各自用 <code>o_proj</code> 把 4096 投影回自己的 hidden 宽度，再加上该层原始输入。</p>
+<div class="formula">R = 原 hidden + 本支 o_proj(本支注意力结果)<br>新 hidden = R + 本支 FFN(本支 Norm(R))</div>
+<p>这就是两次残差。可以把它理解成“保留已有表示，再加一份更新”，但实际相加的是向量，不是语言意义上的修订稿。前缀使用普通 FFN；核查配置下专家的 36 个 FFN 都替换为 MoE：32 个路由专家，每 token 选 top-4，另有共享专家路径。专家的两处层内归一化还受时间条件影响。</p>
+<p>前缀的 Q/K 额外经过 head RMSNorm，专家在这条路径里没有对应的 Q/K head norm。前缀在满足条件的早期层还会加入 DeepStack 视觉特征。36 层结束后，两支分别做最终 norm；核查配置的专家最终 norm 没有开启时间条件。</p>
+<p>最后的输出还不是机器人动作。外层取最后 50 个动作 token，用 <code>action_out_proj</code> 从 768 维映射到 55 维模型动作空间，得到去噪速度。55 是模型输出空间，不能直接说成机器人有 55 个受控关节；具体机器人接口还需要维度映射与归一化处理。</p>
+<h2 id="training">训练怎样学，推理怎样缓存</h2>
+<p>训练先把真实动作 a 与噪声 ε 混合：<code>x_t = tε + (1−t)a</code>，目标速度为 <code>u_t = ε−a</code>。模型根据观测、状态、时间和带噪动作预测速度。核查配置使用 <code>L1_fm</code>，还启用了相关辅助损失；训练时 <code>use_cache=false</code>，两条支路一起执行。</p>
+<figure><img src="../assets/vla-forward/cache.svg" width="1440" height="710" loading="lazy" alt="同一观测先保存每层前缀KV，每次去噪重算动作QKV，并临时拼接前缀KV与当前动作KV；不累积旧动作缓存。"><figcaption>缓存设计的关键依赖：前缀不读取动作，因此同一观测内可以复用前缀结果。</figcaption></figure>
+<p>推理的缓存路径先运行 <code>[prefix,None]</code>，为每层保存已经旋转的前缀 K 和对应 V。每次去噪再运行 <code>[None,suffix]</code>：只重算当前后缀的 Q/K/V，把当前 K/V 与该层缓存的前缀 K/V 临时拼接。</p>
+<pre><code>当前查询 Q: [B, S,   32, 128]
+拼接后的 K/V: [B, P+S, 8, 128]
+注意力输出: [B, S, 4096]
+
+Q 的长度是 S，K/V 的长度是 P+S。
+旧动作 K/V 不追加进前缀缓存；下一步重算当前动作。</code></pre>
+<p>这里缓存的是 K/V，不是前缀 Q；因为需要更新的是当前后缀，当前 Q 只需读取前缀提供的信息。外层用负时间步长逐步更新整块带噪动作。同一观测的前缀可以复用，新一轮观测需要重建相应缓存。</p>
+<p class="callout"><strong>实现边界：</strong>核查版本的 <code>flex_cached</code> 分支构造 BlockMask 时，把当前 Q 长度同时作为 KV 长度传入。缓存读取时两者不同，所以不能仅凭缓存设计图宣称此后端已正确支持该路径。实际推理必须核对所选后端及覆盖配置，并做缓存与非缓存数值对照。这里的名字主要指复用 BlockMask，不代表开启了 KV 缓存，也不表示本篇已经修复或验证该问题。</p>
+<h2 id="source">回到源码与核查边界</h2>
+<p>本文基于阅读快照 <code>9ddd80edd56f7bc00d8f01026fd034181afc40d7</code>。目标函数第 311–414 行与训练快照 <code>801df81c96e3e654c81fa85d4b17ce9584d940b4</code> 的相同区段逐行一致；这不意味着两个完整文件或整个版本相同。核查日期为 2026 年 11 月 30 日，文章整理于 2026 年 12 月 2 日（北京时间）。</p>
+<div class="vla-table"><table class="coordinates"><thead><tr><th>阅读入口</th><th>应该观察什么</th></tr></thead><tbody><tr><td><code>modeling_lingbot_vla_v2.py:311–414</code></td><td>主循环、双支路投影调用、dim=1 拼接、注意力、拆分和最终 norm。</td></tr><tr><td><code>qwen3vl_in_vla.py:158–199</code></td><td>前缀 decoder 两段执行模式、Q/K head norm、o_proj、残差及 FFN。</td></tr><tr><td><code>qwen2_action_expert.py:365–433</code></td><td>专家时间条件 norm、投影、MoE 返回值及残差。</td></tr><tr><td><code>utils.py:64–94</code></td><td>block 编号与 padding 怎样生成二维权限表。</td></tr><tr><td><code>modeling_lingbot_vla.py:1126–1169</code></td><td>继承的 suffix 构造、state 与动作块分界。</td></tr><tr><td><code>modeling_lingbot_vla_v2.py:279–296, 920–1070</code></td><td>缓存写入、读取，以及多次去噪的调用顺序。</td></tr></tbody></table></div>
+<p>层数和形状同时检查了 Qwen3-VL-4B-Instruct 的模型配置，以及所读训练产物的配置。专家构造器把层数设为 36，forward 又断言它与文本支路层数相等；任意更换 VLM 并不保证仍能工作。本文没有开展新训练或缓存数值等价测试，也没有把这些结构事实当作闭环任务成功的证据。</p>
+<h2 id="exercise">用四个 token 检查理解</h2>
+<p>先不背公式。只用上面的 P1、P2、A1、A2，解释这三件事：为什么动作可以利用图像信息？为什么 P2 不会被动作改变？为什么下一次去噪不需要重算同一观测的前缀？</p>
+<details><summary>展开对照解释</summary><p>动作 Q 可以读取前缀 K/V，因此它的更新包含前缀提供的内容。前缀 query 被 mask 禁止读取动作，这个限制每层都保持。于是同一观测、相同前缀的表示不依赖动作迭代，可以先保存各层前缀 K/V，再让不断变化的动作 Q 来读取。</p></details>
+<p>如果能顺着彩图讲出“各自投影 → 沿 token 轴拼接 → 位置旋转与带 mask 的注意力 → 拆回各自支路 → 残差与 FFN”，再去读两次 decoder layer 调用，就容易分清：第一次只生成 Q/K/V，第二次负责消费共同算好的注意力输出。</p>
