@@ -1,0 +1,17 @@
+const fs = require('node:fs'), path = require('node:path');
+const root = path.resolve(__dirname, '..');
+const file = path.join(root, 'site/notes/lingbot-vla-forward.html');
+let source = fs.readFileSync(file, 'utf8');
+const body = fs.readFileSync(path.join(root, 'content/articles/lingbot-vla-forward-body.html'), 'utf8');
+const start = source.indexOf('<p class="lede">'), end = source.indexOf('<!-- navigation:start -->');
+if (start < 0 || end < start) throw Error('Article body markers missing');
+source = source.slice(0, start) + body + source.slice(end);
+const article = source.slice(source.indexOf('<article'), source.indexOf('</article>')).replace(/<div class="article-meta">[\s\S]*?<\/div>/,'').replace(/<nav class="toc"[\s\S]*?<\/nav>/,'').replace(/<script[\s\S]*?<\/script>/g,'').replace(/<[^>]+>/g,' ');
+const minutes = Math.max(1, Math.ceil((article.match(/[\u4e00-\u9fff]/g)||[]).length/400 + (article.match(/[A-Za-z][A-Za-z0-9_.+-]*/g)||[]).length/220));
+source = source.replace(/约 \d+ 分钟/, '约 '+minutes+' 分钟');
+fs.writeFileSync(file, source);
+const catalogFile = path.join(root, 'content/notes.json');
+const catalog = JSON.parse(fs.readFileSync(catalogFile, 'utf8'));
+catalog.notes.find(n => n.slug === 'lingbot-vla-forward').minutes = minutes;
+fs.writeFileSync(catalogFile, JSON.stringify(catalog,null,2)+'\n');
+console.log('Article updated: '+minutes+' minutes');

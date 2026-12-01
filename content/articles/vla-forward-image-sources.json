@@ -1,0 +1,28 @@
+{
+  "checked": "2026-12-02",
+  "figures": [
+    {
+      "file": "qkv-example.svg",
+      "source": "https://jalammar.github.io/illustrated-transformer/",
+      "source_image": "https://jalammar.github.io/images/t/self-attention-output.png",
+      "author": "Jay Alammar",
+      "year": 2018,
+      "license": "CC BY-NC-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "use": "Chinese adaptation with new layout and explicitly chosen 2D value vectors; original scores retained"
+    },
+    {
+      "file": "joint-comparison.svg",
+      "reference": "https://stability.ai/news-updates/stable-diffusion-3-research-paper",
+      "use": "Original connectivity diagram based on described architecture; no source artwork reproduced"
+    },
+    {
+      "file": "robot-example.svg",
+      "use": "Original fictional robot scene, not measured attention"
+    },
+    {
+      "file": "weighted-example.svg",
+      "use": "Original explicitly constructed numerical example, not measured attention"
+    }
+  ]
+}

@@ -404,7 +404,7 @@
       "title": "图解 LingBot-VLA：前缀与动作专家怎样联合注意",
       "summary": "从双支路彩图和可点击的可见性演示出发，逐层读懂 Q/K/V、token 拼接、mRoPE、残差、MoE 与前缀 KV 缓存。",
       "date": "2026-12-02",
-      "minutes": 9,
+      "minutes": 12,
       "category": "models",
       "topics": [
         "具身模型"
