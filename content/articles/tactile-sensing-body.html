@@ -1,0 +1,140 @@
+<p>机器人能够看见物体，并不意味着它知道物体是否已经被夹稳。透明杯子的轮廓可以被识别，夹爪却仍可能在接触后压坏杯壁；插头位置可以被估计，装配却会因为微小偏斜而卡住。触觉的价值，是在接触发生之后，持续补充视觉难以直接提供的载荷、局部几何和接触状态。</p>
+<p>但“加一层触觉”不是统一的工程动作。一个电阻薄膜、一块三轴磁阵列和一枚内置相机的弹性指尖，输出的数据、适合的任务与维护方式都有明显区别。选型应从<strong>需要观测什么、准备改变什么动作、能否承担长期集成成本</strong>三个问题出发。</p>
+<p class="callout"><strong>调研范围与证据等级。</strong>资料核对截至 <strong>2026 年 12 月 1 日</strong>，聚焦机器人手指、夹爪、手掌及接触操作。“主流”指具有代表性的商业路线与研究生态，不是市场份额排名。厂商规格、论文实验和本文工程建议分别说明；未进行这些设备的横向实测。所有原创图为中文示意，解析曲线不是产品测量结果。</p>
+<h2 id="conclusions">1. 先给出选型结论：不存在通吃所有任务的指尖</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="任务选型速查表"><table><caption>按任务选择可观测量，再选择硬件</caption><thead><tr><th>主要任务</th><th>优先考虑的组合</th><th>真正需要验证的能力</th></tr></thead><tbody>
+<tr><td>确认接触、基本夹持</td><td>薄膜电阻／电容，结合电机电流或位置反馈</td><td>阈值稳定、过载保护、长期保持时的漂移</td></tr>
+<tr><td>易碎品、自适应防滑</td><td>法向与剪切阵列，或具滑移观测能力的光学触觉</td><td>滑移预警时间、夹持力上限、动态扰动下的掉落与损伤</td></tr>
+<tr><td>边缘定位、插接装配</td><td>高分辨率视触觉 + 腕部力／力矩 + 位姿反馈</td><td>接触位置、偏角、卡滞与退出策略</td></tr>
+<tr><td>手内旋转、多指协调</td><td>多指三轴阵列；关键指尖增加高分辨率触觉</td><td>接触迁移、滚动／滑动区别、多接触力分配</td></tr>
+<tr><td>大面积接触覆盖</td><td>可扩展的电容、压阻或磁式电子皮肤</td><td>覆盖率、边缘盲区、布线、维修、碰撞响应</td></tr></tbody></table></div>
+<p>对于已有两指夹爪，最务实的第一步往往是加上<strong>可标定的接触与滑移闭环</strong>；对于研究精细操作的团队，视触觉提供更丰富的局部几何。不要因为一个方案图像漂亮，就默认它更适合快速防滑；也不要因为传感器输出牛顿，就默认它知道每个接触点在哪里。</p>
+<figure><a href="../assets/tactile/selection.png"><img src="../assets/tactile/selection.png" width="1440" height="850" alt="触觉选型路径：根据接触确认、剪切滑移、局部几何和全手覆盖四类需求，分别选择适合的信号与传感路线。"></a><figcaption>图 1 · 本文的任务驱动选型图。它表示信息需求，不是品牌排名；同一任务也可采用多种传感器融合。</figcaption></figure>
+<h2 id="observables">2. 先区分压力、三轴力、六维力与触觉表征</h2>
+<p>压力是单位面积上的法向载荷，单位为 Pa；力的单位为 N；力矩的单位为 N·m。一个触觉单元通常称为 <em>taxel</em>。它可以输出一个压力标量，也可以输出多轴位移、磁场或经过标定的力。相机的一百万个像素，并不等于一百万个独立、定量的三轴力单元。</p>
+<p>若平面接触面的压力分布为 <em>p(x,y)</em>，则法向合力与压力中心可表示为：</p>
+\[ F_n=\int_A p(x,y)\,dA,\qquad \mathbf c=\frac{\int_A\mathbf r\,p(x,y)\,dA}{F_n} \]
+<p>仅在 <em>F<sub>n</sub></em> 足够大时计算压力中心；接近零载荷时，分母会放大噪声。若每个单元能够估计三维力，并已转换到统一坐标系，则可以进一步合成合力与力矩：</p>
+\[ \mathbf F=\sum_i\mathbf f_i,\qquad \boldsymbol\tau=\sum_i(\mathbf r_i-\mathbf r_0)\times\mathbf f_i \]
+<p>这是离散接触力模型；如果单元还承担不可忽略的局部力偶，需要另外加入。厂家所说的“六维”可能是整个模块的合力与合力矩，不一定是每个单元都独立测量六个量。曲面指尖还要根据各单元的法向方向做坐标变换。</p>
+<p>腕部六维力传感器测量的是末端传递的整体载荷，经过重力与惯性补偿后可用于装配和力控，却一般无法唯一还原多个指尖的接触分布。反过来，触觉阵列也不自动替代高刚度、高带宽的腕部测力。两者应作为不同空间尺度的观测。</p>
+<p>同样需要区分<strong>直接读数与模型推断</strong>：磁场、像素、电容是原始信号；接触力、摩擦系数、材质、滑移概率通常还要经过标定或学习。输出字段多，不代表独立测量通道多，也不保证新物体上的泛化。</p>
+<h2 id="principles">3. 主流原理：从形变到可计算的信号</h2>
+<figure><a href="../assets/tactile/principles.png"><img src="../assets/tactile/principles.png" width="1440" height="890" loading="lazy" alt="三类换能原理剖面示意：光学传感器以相机观察弹性体形变，磁式传感器检测磁体位移，电容式传感器检测电极间结构变化。"></a><figcaption>图 2 · 三类常见结构的简化剖面。实际光路、磁体布局与电极结构因产品而异；下方列出读数到力估计之间的必要步骤。</figcaption></figure>
+<h3>3.1 视触觉：把接触形变变成图像</h3>
+<p>典型结构由弹性接触层、照明、相机及机械外壳组成。GelSight 类方案通过表面反射随形变变化恢复局部几何；带标记点的方案还可以跟踪切向位移。TacTip 则以内部标记结构的运动作为触觉线索。相机观看的是传感器内部，因此能绕开物体透明、镜面等因素对外部视觉的部分干扰，但接触本身仍受材料、表面污染与载荷影响。相关机制可参考 <a href="https://github.com/gelsightinc/gsrobotics">GelSight 官方 SDK</a>与 <a href="https://www.bristol.ac.uk/news/2017/january/tactip.html">Bristol 的 TacTip 介绍</a>。</p>
+<p><strong>优势：</strong>局部接触几何丰富，便于边缘定位、纹理分析和视觉模型迁移。<strong>代价：</strong>光学体积、图像传输、解码推理及接触层磨损；力估计对弹性体参数、预压和安装边界敏感。恢复了漂亮的高度图，并不代表已经得到准确的受力分布。</p>
+<h3>3.2 磁式触觉：用磁场读出柔性表面的位移</h3>
+<p>磁体或磁性颗粒随柔性材料形变，下方磁传感器读取变化，再映射为位移、力或任务表征。<a href="https://xelarobotics.com/technology/">XELA uSkin</a> 强调分布式三轴观测；<a href="https://any-skin.github.io/">AnySkin</a> 将可更换接触层与电子板分离。本文的工程判断是，这类路线适合在有限体积中获取剪切与法向信息，并向多指和手掌扩展。</p>
+<p><strong>优势：</strong>不依赖成像光路，数据量较易控制，接触层可以与电子器件解耦。<strong>代价：</strong>电机、磁吸件和相邻模块可能产生干扰；柔性材料仍有迟滞、蠕变与温漂。高密度磁场读数还可能包含空间耦合，不能默认每个通道只响应正上方一个点。XELA 官方明确讨论了温度与外磁场补偿，因此“非光学”并不等于无需校准。</p>
+<h3>3.3 电容式：薄型阵列与柔性覆盖</h3>
+<p>最简单的平行板模型是 <em>C≈εA/d</em>：接触改变间距、面积或介电环境，读出电容变化。实际三轴结构可能采用差分电极、结构解耦或多单元组合，不能把普通压力电容片直接当成剪切传感器。<a href="https://en.pressureprofile.com/robotics">PPS 的机器人方案</a>是商业电容阵列的代表。</p>
+<p><strong>优势：</strong>适合薄型和分布式设计，能够测量静态接触。<strong>代价：</strong>寄生电容、屏蔽、线缆长度、封装和阵列扫描会影响有效信号；柔性介质的机械迟滞不会因为读出方式变成电容就自动消失。是否支持接近检测、剪切及其量程，要逐型号确认。</p>
+<h3>3.4 压阻／电阻薄膜：简单，但要正视迟滞与漂移</h3>
+<p>受力改变导电路径或接触电阻，经模拟前端和 ADC 转成读数。<a href="https://www.tekscan.com/products-solutions/force-sensors/a201">FlexiForce A201</a> 是代表性的薄膜测力器件。它可以用来确认接触或控制简单夹持，但单片器件只给出受力信息，并不自动形成二维分布图。</p>
+<p><strong>优势：</strong>结构薄、接入门槛较低，适合快速原型和大面积阵列。<strong>代价：</strong>输出依赖载荷作用方式、预处理、驱动电路和温度；持续夹持需要检查蠕变，释放和再次加载需要检查迟滞。把首次标定曲线长期固定使用，往往低估了实际误差。</p>
+<h3>3.5 压电与摩擦电：擅长动态事件，不能直接等同于静态力计</h3>
+<p>压电材料在变形时产生电荷，适合振动、敲击、微滑等动态观测。<a href="https://www.pcb.com/resources/technical-information/introduction-to-force-sensors">PCB 的技术说明</a>指出，电荷泄漏与放电时间常数限制低频和准静态测量。设计得当的系统可以覆盖一定时间窗，但不能把一个动态响应很快的元件直接用于无限期保持力测量。<a href="https://www.te.com/en/product-CAT-PFS0004.html">TE DT 系列</a>明确定位于动态应变和接触振动。</p>
+<p>摩擦电路线利用接触起电与静电感应，也适合事件感知和低功耗研究。其输出与运动、材料、电荷状态和环境相关。本文将其作为动态补充路线，而不与成熟定量三轴阵列做无条件替代比较。</p>
+<h3>3.6 多模态仿生指尖：用多个物理通道互补</h3>
+<p><a href="https://www.syntouchllc.com/Products/BioTac/_media/BioTac_Product_Manual.pdf">BioTac 历史技术手册</a>采用导电液体、阻抗电极、压力与热学通道；<a href="https://ai.meta.com/blog/fair-robotics-open-source">Digit 360</a> 将视觉触觉与其他感知模态集成到指尖。这类路线能将接触形状、振动与热响应联合起来，但同步、模态标定和解释成本更高。</p>
+<p>需要特别标明：BioTac 在本文中是经典研究参照，本次没有确认稳定供货；Digit 360 则有公开研究与软硬件资料，具体采购、版本和交付应单独核实。论文存在、官网展示和可持续量产是三个不同层级。</p>
+<h2 id="products">4. 代表产品与开源方案：各自解决什么问题</h2>
+<p>下面按路线归类，不给出跨型号的“综合分数”。表中“商业”表示有官方产品或采购入口，并不表示本文核实了现货、交期或批量一致性。</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="代表传感器方案对比"><table><caption>截至 2026-12-01 的代表性方案；具体输出以所购型号和 SDK 为准</caption><thead><tr><th>方案与状态</th><th>主要价值</th><th>应用与取舍</th></tr></thead><tbody>
+<tr><td><a href="https://www.gelsight.com/products/gelsightmini/">GelSight Mini</a><br>商业视触觉</td><td>局部纹理、接触形貌；有官方 SDK</td><td>适合接触几何与算法开发；应自行验证任务相关力精度及接触层寿命</td></tr>
+<tr><td><a href="https://www.gelsight.com/product/digit-tactile-sensor/">DIGIT</a><br>商业入口 + 公开设计</td><td>紧凑指尖与机器学习生态</td><td>适合多指操作研究；官方区分其与定量计量设备，不宜直接承诺绝对测量精度</td></tr>
+<tr><td><a href="https://www.tactip.org/en/">TacTip</a><br>研究生态 + 商业化入口</td><td>柔性指尖内部标记运动</td><td>适合轮廓跟踪、接触姿态；体积和空间分辨能力取决于具体版本</td></tr>
+<tr><td><a href="https://arxiv.org/abs/2202.06211">Tac3D</a><br>论文方案</td><td>虚拟双目恢复三维接触与力分布</td><td>适合研究三维形变及接触力反演；不能用论文结果替代所购版本规格</td></tr>
+<tr><td><a href="https://www.xenserobotics.com/product/35222">Xense Elf／Quark／Photon</a><br>商业视触觉系列</td><td>指尖、曲面、平面等不同形态</td><td>面向灵巧手与夹爪集成；需逐型号确认尺寸、图像／力输出、刷新率和耗材</td></tr>
+<tr><td><a href="https://xelarobotics.com/technology/">XELA uSkin</a><br>商业磁式阵列</td><td>分布式三轴读数与多部位覆盖</td><td>适合剪切反馈和全手集成；关注磁干扰、校准等级与总线负载</td></tr>
+<tr><td><a href="https://www.paxini.com/en/ax/gen4">PaXini PX6AX GEN4</a><br>商业多维触觉</td><td>官方列出三维分布力、合力、力矩及多种外形</td><td>国内集成候选；“采样”“输出”“最小可检测力”必须分别理解，具体换能与解耦细节向厂家核对</td></tr>
+<tr><td><a href="https://any-skin.github.io/">AnySkin／ReSkin 路线</a><br>开源研究生态</td><td>磁性柔性层与电子板分离</td><td>适合可更换皮肤、低维触觉策略；研究中的跨实例泛化不等于任意重装免校准</td></tr>
+<tr><td><a href="https://e-flesh.com/">eFlesh</a><br>开源研究方案</td><td>打印微结构内嵌磁体，可调形状与顺应性</td><td>适合定制指面与机器人部件；打印质量、材料和装配差异仍需验收</td></tr>
+<tr><td><a href="https://en.pressureprofile.com/robotics">PPS 电容阵列</a><br>商业方案</td><td>接触压力分布和柔性集成</td><td>适合压力反馈；不要将法向压力输出自动扩展为完整三轴力场</td></tr>
+<tr><td><a href="https://www.tekscan.com/products-solutions/force-sensors/a201">Tekscan FlexiForce／压力阵列路线</a><br>商业方案</td><td>薄膜测力与压力测绘</td><td>低复杂度接触确认、载荷分布；单点与阵列是不同产品层级</td></tr>
+<tr><td><a href="https://contactile.com/products/">Contactile PapillArray</a><br>商业光学阵列</td><td>柔性阵列的三维形变、力及滑移相关信息</td><td>适合自适应抓取与摩擦研究；不是以密集接触图像为主要接口的 GelSight 式路线</td></tr>
+<tr><td><a href="https://ai.meta.com/blog/fair-robotics-open-source">Digit 360</a><br>研究与生态方案</td><td>指尖多模态数据与本地处理</td><td>适合多感官表示研究；不能将各模态最高采样率当作统一输出频率</td></tr>
+</tbody></table></div>
+<p>国内集成还可关注 <a href="https://www.tashantec.com/technology">他山科技的触感芯片与分布式方案</a>。但芯片能力不等于封装后的传感器性能；本次可核对资料不足以将其所有型号放入同一精度表，因此不补写统一量程、剪切精度或带宽。这里优先保留证据边界，而不是用营销词填满表格。</p>
+<div class="product-gallery">
+<figure><a href="../assets/tactile/gelsight-mini.webp"><img src="../assets/tactile/gelsight-mini.webp" width="1500" height="1500" loading="lazy" alt="GelSight Mini 官方产品照片，设备放置于手掌中，用来说明真实尺寸与接触端外形。"></a><figcaption>实物参考 A · <a href="https://www.gelsight.com/products/gelsightmini/">GelSight Mini 官方图片</a>。用于理解外壳、接触端与集成体积；权利归原作者所有。</figcaption></figure>
+<figure><a href="../assets/tactile/anyskin.png"><img src="../assets/tactile/anyskin.png" width="826" height="1080" loading="lazy" alt="AnySkin 项目原图，展示磁性接触层在不同机器人末端上的安装形态。"></a><figcaption>实物参考 B · <a href="https://any-skin.github.io/">AnySkin 项目原图</a>。重点观察夹爪、采集杆与多指手上的接触区域布局；保留原图及其英文标注，权利归项目作者所有。</figcaption></figure>
+</div>
+<h2 id="specifications">5. 参数怎么读：比“多少点、多少赫兹”更重要的口径</h2>
+<p>真正有意义的比较，应固定接触头、材料、加载方式、温度与接口配置。不同网页中的最好数字，不能拼成一颗不存在的“理想传感器”。以下实例说明为什么需要读条件。</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="公开规格口径示例"><table><caption>厂商公开数据示例，不是横向性能排名</caption><thead><tr><th>来源与公开数字</th><th>能说明什么</th><th>不能推出什么</th></tr></thead><tbody>
+<tr><td><a href="https://www.tekscan.com/products-solutions/force-sensors/a201">A201</a>：厚度 0.203 mm；响应 &lt;5 μs</td><td>器件形态，以及冲击载荷下的响应测试</td><td>整个机械手可以按 200 kHz 的有效带宽闭环</td></tr>
+<tr><td>同页：迟滞 &lt;4.5%FS；重复性 &lt;±2.5%</td><td>有明确的预处理和加载条件，适合制定复测方法</td><td>所有载荷、安装和温度下都达到相同误差</td></tr>
+<tr><td><a href="https://www.paxini.com/en/ax/gen4">PX6AX GEN4</a>：采样 1 MHz；最大输出 1000 Hz</td><td>厂家明确区分了内部采样与对外输出</td><td>一百万次独立的整模块力场更新，或 1 kHz 闭环带宽</td></tr>
+<tr><td>同页：最小可检测力 0.005 N；重复性 &lt;0.5%FS</td><td>分别描述检出能力和重复性，均为厂家实验室口径</td><td>全量程绝对误差为 ±0.005 N，或等于 ±0.5% 的当前读数</td></tr>
+<tr><td><a href="https://github.com/gelsightinc/gsrobotics">GelSight SDK FAQ</a> 区分 Mini 与计量产品</td><td>Mini 面向机器人研究；官方未给出完整系统精度保证</td><td>把图像细节、像素间距直接当成三维力精度</td></tr>
+</tbody></table></div>
+<p>选型表至少应包括：有效接触面积、有效空间分辨能力、法向与剪切量程、噪声、准确度、重复性、迟滞、温漂、长时蠕变、输出延迟分布、机械寿命与可更换部件。曲面侧壁能否感知、边缘是否出现盲区，也比单纯的点数重要。</p>
+<p>成本同样要按系统计算。DIGIT 官方商店在调研时显示 355 美元，这是传感器商品页价格快照，不是含安装、税费、计算设备、备件与标定工时的系统报价。其他型号配置差异大，本文不做没有同配置报价支撑的精确价格排行。应比较整个使用周期中的设备、接口、标定、耗材、维护停机与数据重采成本。</p>
+<h2 id="architecture">6. 应用架构：让触觉真正改变动作</h2>
+<p>一套完整系统至少包含传感读出、接触估计、任务控制、执行反馈和日志回放。建议把快速接触反馈与高层策略分开：前者处理超力、接触丢失和明显滑移，后者决定抓取位置、重抓、插接搜索或物体重定向。下图是本文的工程建议，不是某个厂商的内部架构。</p>
+<figure><a href="../assets/tactile/architecture.png"><img src="../assets/tactile/architecture.png" width="1440" height="1030" loading="lazy" alt="触觉系统架构：触觉、视觉、关节与腕力同步进入接触状态估计，快速反馈调整夹持，高层策略负责动作阶段；执行结果反馈到估计与数据记录。"></a><figcaption>图 3 · 分层触觉操作架构。控制频率应依据端到端延迟和执行器能力确定，不能从传感器采样率直接指定。</figcaption></figure>
+<p>图像触觉与低维阵列的带宽差异很大。举例而言，未压缩的 640×480、RGB 三通道、30 帧/秒数据约为 27.6 MB/s；四个指尖约为 110.6 MB/s，还未计接口开销。若采用每指 16 个三轴单元、每轴 16 位、500 Hz 的示例阵列，原始载荷约为每指 48 kB/s。以上仅为算术预算，不是任何产品规格；压缩图像也会引入编码延迟和失真。</p>
+<p>应以采样／曝光时间做同步基准，记录传输到达时间与执行生效时间。对低频图像反复插值，不会产生真实的高频接触信息。对于高频振动信号，可以提取时间窗内的能量或频谱特征，再与图像对齐，但需保留窗长和对齐偏差。</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="触觉数据接口"><table><caption>建议的数据契约</caption><thead><tr><th>记录</th><th>必要字段</th></tr></thead><tbody><tr><td>原始观测</td><td>传感器序列号、皮肤编号、采样时间、坐标系、原始信号、温度、有效／饱和掩码</td></tr><tr><td>标定元数据</td><td>版本、安装预压、接触层材料与厚度、几何映射、背景／零点、参考测力设备</td></tr><tr><td>接触估计</td><td>接触位置、面积、法向／剪切力、滑移概率、不确定性与有效时间窗</td></tr><tr><td>行为记录</td><td>目标动作、执行状态、夹持力限值、异常事件、最终成功／损伤／掉落标签</td></tr></tbody></table></div>
+<h2 id="grasp">7. 抓取与防滑：控制的是摩擦余量，不是越夹越紧</h2>
+<p>理想的库仑接触模型中，切向力大小应满足：</p>
+\[ \|\mathbf F_t\|\le\mu F_n \]
+<p>对两个对称指面、竖直夹持且忽略扭矩的静态示例，若每侧法向力相同，则：</p>
+\[ F_{n,\mathrm{each}}\ge\frac{S\,mg}{2\mu} \]
+<p><em>S</em> 是用于示例的裕量系数，不是普适安全标准。以质量 0.2 kg、<em>S=1.5</em> 为例，摩擦系数从 0.6 下降到 0.2 时，每侧所需法向力从约 2.45 N 增加到 7.36 N。若物体损伤上限低于所需力，就应改变接触位置、增加支撑或换夹持方式，而不是继续增力。动态加速度、重心偏置和接触力矩会使这个简化条件不再充分。</p>
+<figure><a href="../assets/tactile/friction.png"><img src="../assets/tactile/friction.png" width="1440" height="820" loading="lazy" alt="解析曲线：在示例质量和裕量下，摩擦系数越低，竖直两指夹持所需的每侧法向力越高；不是产品实验数据。"></a><figcaption>图 4 · 由静态双指模型计算的示例。虚线是人为设定的 5 N 夹持上限，用于解释可行域，不代表某种物体的真实损伤阈值。</figcaption></figure>
+<p>当物体尚未滑动，当前的 <em>‖F<sub>t</sub>‖/F<sub>n</sub></em> 通常只给出保持不滑所需摩擦系数的下界，不能直接当成材料真实摩擦系数。摩擦还会随表面、水分、载荷与速度变化。可靠的防滑系统应结合接触分布变化、切向形变、振动及外部运动证据。</p>
+<p>局部初始滑移可能发生在整体掉落之前；但不是所有滑移都产生强振动。滚动接触、柔性物体形变和传感器皮肤蠕变又可能被误判为滑动。验收应分别报告误报警、漏检和提前量，不能只给出一个混合数据集上的准确率。</p>
+<p>建议采用“接近 → 接触确认 → 建立载荷 → 试提／保持 → 扰动监控 → 放置释放”的状态机。出现滑移线索时，在力上限和增力速率限制内调整；若仍无法稳定，触发放回或重抓。学习模型可以提供滑移概率，但不应取消物体和夹爪的力约束。</p>
+<h2 id="manipulation">8. 装配、手内操作与机器人皮肤如何落地</h2>
+<h3>精密插接：局部姿态与整体受力互补</h3>
+<p>外部视觉先将插头送到入口附近，指尖触觉估计插头在夹爪内的实际姿态及接触偏移，腕力判断侧向顶碰与卡滞。随后在限定搜索区域中做小幅平移或旋转，采用柔顺控制推进。只靠腕部合力，可能分不清哪个边缘先接触；只靠指尖图像，也可能漏掉孔口载荷。</p>
+<p>触觉反馈的价值应通过插接成功率、峰值侧向力、接触后耗时和损伤率衡量，而不是只比较视觉重建误差。还需要在位置偏差、角度偏差、孔口材料和配合间隙变化下测试。</p>
+<h3>手内操作：保持接触集合，而非固定每根手指的力</h3>
+<p>旋转、滚动和指间交接会持续改变接触位置及力臂。阵列提供接触迁移与剪切信息，视触觉补充局部姿态。策略需要决定何时松开一根手指、何时补位、何时允许可控滑动。若只把“发生滑动”当成统一失败信号，反而会妨碍有意的手内操作。</p>
+<h3>软物体与食品：力之外，还要观察接触面积和形变</h3>
+<p>相同合力作用在不同面积上，局部压力不同；食品、薄壁包装和织物的损伤机制也不同。应将压力峰值、接触面积增长、形变速率及保持时间纳入规则。材质识别模型可以帮助选择初始策略，但不能替代对实际接触的持续测量。</p>
+<h3>全身覆盖：触觉密度服从接触风险和维护策略</h3>
+<p>手指需要细密观测，前臂可能更需要可靠的接触定位与过载响应。将高分辨率相机触觉铺满全身通常会显著增加布线、计算与维护负担。合理设计可采用关键区域高密度、其他区域较稀疏的分布式皮肤，并将破损模块做成可更换单元。一般触觉覆盖本身不应被视为已经完成了人员接触安全验证。</p>
+<h2 id="learning">9. 触觉学习与 VLA：从信号到表征，不跳过物理接口</h2>
+<p><a href="https://github.com/facebookresearch/sparsh">Sparsh</a> 将自监督预训练用于视触觉表征，减少每个任务从零训练的需求。截至调研日，原仓库显示已归档。更新的 <a href="https://github.com/facebookresearch/sparsh-multisensory-touch">Sparsh-X／Sparsh-Skin</a> 官方仓库分别面向 Digit 360 多模态信号和磁式皮肤，说明研究已经从单张触觉图像扩展到多感官、全手表示。</p>
+<p>这类编码器输出的是特征，而不是天然有量纲的力，也不是可以直接发给电机的动作。若任务依赖法向力、接触位置或滑移，需要增加相应的监督头、标定和闭环验证。模型在某类传感器上的成绩不能无条件迁移到不同凝胶、照明、安装预压或磁布局。</p>
+<p>在视觉—语言—动作系统中，可以将触觉历史编码为额外 token，与视觉、语言和本体状态融合。训练数据必须包含触觉真正改变动作的情况：轻微滑移后增力、接触偏斜后纠正、卡滞后退出。只有大量顺利抓取的视频，模型可能学会忽略触觉。</p>
+<p>建议保留可解释的接触状态分支，用于监控力上限与失效；高层多模态策略负责动作阶段与目标调整。训练评估应包含无触觉基线、加入触觉但不反馈的消融、真实闭环反馈，以及跨物体、跨皮肤实例和跨安装条件测试，防止“多一个模态”只是增加参数量。</p>
+<p><a href="https://github.com/facebookresearch/tacto">TACTO</a> 等仿真工具可帮助生成视触觉训练样本，但视觉渲染相似不代表摩擦、材料耗散和滑移过程准确。仿真可用于初始化及扰动研究；实际接触层老化、污染和重装误差仍需要真实数据。</p>
+<h2 id="calibration">10. 标定与验收：让“感觉到了”变成可复测的结果</h2>
+<p>建议将测试分成器件、模块、任务三个层级。器件层看信号与力的映射；模块层加入壳体、线缆、预压和执行器干扰；任务层考察成功、损伤、时间与故障恢复。不要用器件台架精度直接代替机器人上的表现。</p>
+<figure><a href="../assets/tactile/validation.png"><img src="../assets/tactile/validation.png" width="1440" height="770" loading="lazy" alt="标定验收流程：多轴加载台架、装机干扰测试、跨物体闭环测试、换皮肤老化复测；每一阶段固定版本与记录原始信号。"></a><figcaption>图 5 · 建议的验收闭环。接触层更换、安装方式变化、驱动或模型升级后，都应触发相应层级的复测。</figcaption></figure>
+<div class="table-scroll" tabindex="0" role="region" aria-label="触觉验收矩阵"><table><caption>最小验收矩阵</caption><thead><tr><th>测试</th><th>方法与记录</th><th>主要失败模式</th></tr></thead><tbody>
+<tr><td>静态与多轴标定</td><td>用参考测力设备分级加载／卸载；覆盖接触位置、方向和压头尺寸</td><td>非线性、轴间耦合、边缘误差、迟滞</td></tr>
+<tr><td>保持与温度</td><td>恒载保持、温度变化、重复触碰；报告零点与灵敏度漂移</td><td>蠕变、温漂、错误自动归零</td></tr>
+<tr><td>动态响应</td><td>阶跃或可控振动，记录采样到执行的延迟分布与丢帧</td><td>机械低通、队列拥塞、时间错配</td></tr>
+<tr><td>装机干扰</td><td>电机开关、不同关节姿态、线缆弯折、邻近磁体与供电负载</td><td>磁干扰、寄生耦合、地噪声、机械预压变化</td></tr>
+<tr><td>真实操作</td><td>未见物体、载荷和表面；报告掉落、损伤、误报警及周期时间</td><td>数据泄漏、场景依赖、迟来的滑移检测</td></tr>
+<tr><td>维护后复测</td><td>换皮肤、清洁、拆装、循环磨损后重复关键测试</td><td>模型失配、灵敏度衰减、封装失效</td></tr>
+</tbody></table></div>
+<p>给定测量 <em>y</em>、温度 <em>T</em> 和加载历史 <em>h</em>，实际力映射更接近 <em>F=f(y,T,h,安装状态)</em>，而不是永远固定的一条线性曲线。自动背景更新只能在可信的无接触状态进行，否则系统会把真实的持续载荷“归零”。</p>
+<p>数据集应按物体、采集批次、皮肤实例或安装状态分组切分。将一次按压中的相邻帧随机分到训练与测试，会高估泛化。报告滑移性能时应说明事件定义、正负比例和预警窗口，并与外部运动或其他独立证据交叉核对。</p>
+<h2 id="deployment">11. 三档实施方案：从两指夹爪到多模态灵巧手</h2>
+<h3>方案 A：已有夹爪的可靠性升级</h3>
+<p>目标是减少夹空、掉落和过夹。先使用简单接触／力传感，建立传感时间戳、零点与上限保护；若任务确实需要防滑，再增加剪切或动态线索。交付物是状态机、异常回放和物体测试矩阵，而不是先训练一个大模型。应与现有电流控制基线比较，证明新增硬件带来可重复的收益。</p>
+<h3>方案 B：精密装配的视触觉闭环</h3>
+<p>在关键夹持面安装视触觉，保留腕部测力与外部相机。先标定接触几何，再估计物体在夹爪内的位姿，最后加入小范围搜索与柔顺控制。验收重点是装配误差容忍范围、最大侧向力、卡滞识别与退出成功率。应预留换凝胶和重标定工具，避免实验完成后无法维护。</p>
+<h3>方案 C：多指灵巧操作与数据平台</h3>
+<p>使用分布式三轴阵列覆盖指腹、侧壁和手掌，在少数关键指尖叠加高分辨率或多模态传感。统一时钟、坐标系、标定版本和日志格式，再引入触觉编码器及视觉—触觉策略。优先验证换皮肤、换物体和跨指接触迁移，而不是只展示一种物体的成功视频。</p>
+<p>三个方案都应先约定验收目标，再确定采样率、算力与传感面积。要获得细节丰富的接触几何，优先评估视触觉；要获得紧凑的三轴分布反馈，重点比较磁式与多轴阵列；要做简单接触或大面积覆盖，则从薄膜与电容方案开始。最终决定设备价值的，是它能否在你的闭环中稳定减少失败，以及维护后是否仍然有效。</p>
+<h2 id="references">12. 资料索引与阅读建议</h2>
+<p>以下优先列官方文档、项目页和原论文；查阅日均为 2026-12-01。产品数据属于相应厂家口径，论文结果属于其具体实验设置。</p>
+<ol class="references">
+<li><a href="https://github.com/gelsightinc/gsrobotics">GelSight Robotics SDK 与 FAQ</a>；<a href="https://www.gelsight.com/products/gelsightmini/">Mini 产品页</a>；<a href="https://www.gelsight.com/product/digit-tactile-sensor/">DIGIT 商店页</a>。</li>
+<li><a href="https://arxiv.org/abs/2005.14679">DIGIT 原论文</a>；<a href="https://www.bristol.ac.uk/news/2017/january/tactip.html">TacTip 原理介绍</a>；<a href="https://arxiv.org/abs/2202.06211">Tac3D 原论文</a>。</li>
+<li><a href="https://xelarobotics.com/technology/">XELA uSkin 技术、校准和补偿说明</a>；<a href="https://www.paxini.com/en/ax/gen4">PaXini GEN4 官方规格</a>。</li>
+<li><a href="https://any-skin.github.io/">AnySkin 项目与代码入口</a>；<a href="https://e-flesh.com/">eFlesh 项目与设计工具</a>。</li>
+<li><a href="https://en.pressureprofile.com/robotics">PPS 机器人电容阵列</a>；<a href="https://www.tekscan.com/products-solutions/force-sensors/a201">Tekscan A201 规格与测试条件</a>。</li>
+<li><a href="https://contactile.com/products/">Contactile 产品入口</a>；<a href="https://www.xenserobotics.com/product/35222">Xense 产品系列</a>；<a href="https://www.tashantec.com/technology">他山技术平台</a>。</li>
+<li><a href="https://www.pcb.com/resources/technical-information/introduction-to-force-sensors">PCB 压电力传感技术说明</a>；<a href="https://www.te.com/en/product-CAT-PFS0004.html">TE DT 动态薄膜传感器</a>。</li>
+<li><a href="https://www.syntouchllc.com/Products/BioTac/_media/BioTac_Product_Manual.pdf">BioTac 历史技术手册</a>；<a href="https://ai.meta.com/blog/fair-robotics-open-source">Meta Digit 360 与触觉研究发布</a>。</li>
+<li><a href="https://github.com/facebookresearch/sparsh">Sparsh</a>；<a href="https://github.com/facebookresearch/sparsh-multisensory-touch">Sparsh-X／Sparsh-Skin</a>；<a href="https://github.com/facebookresearch/tacto">TACTO</a>。复现时固定依赖和提交版本，并检查代码、权重与数据各自的使用条款。</li>
+</ol>
