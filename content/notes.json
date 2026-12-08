@@ -415,7 +415,7 @@
       "title": "G2 多 Agent 研发系统：从独立会话到可追溯交付",
       "summary": "拆解六角色协作、任务会话、Git Worktree、交接回执与质量验收，结合真实专项分析状态一致性、证据链和自动调度的边界。",
       "date": "2026-12-08",
-      "minutes": 11,
+      "minutes": 12,
       "category": "applications",
       "topics": [
         "工程与协作"
