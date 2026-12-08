@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <!--meta-->
+ <link rel="canonical" href="https://wangn2.github.io/notes/gpu-kernel-warp.html">
+ <meta name="theme-color" content="#f7f9fc"><meta name="author" content="WangN2">
+ <link rel="icon" href="../assets/favicon.ico" sizes="32x32">
+ <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+ <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+ <meta property="og:type" content="article"><meta property="og:site_name" content="WangN2 · 机器人技术笔记"><meta property="og:locale" content="zh_CN">
+ <meta property="og:title" content="GPU 与 Kernel 如何运转：从线程调度到机器人碰撞检测 · WangN2">
+ <meta property="og:description" content="沿一次 Kernel 启动理解 Warp 编译、线程块与 SM、访存、分支和同步，再用近接触碰撞案例解释数值可靠性、性能计时与部署成本。">
+ <meta property="og:url" content="https://wangn2.github.io/notes/gpu-kernel-warp.html">
+ <meta property="og:image" content="https://wangn2.github.io/assets/og.png">
+ <meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+ <meta property="og:image:alt" content="WangN2 机器人技术笔记：让机器人知识，动起来。旁边是 G2 人形机器人整机渲染">
+ <meta name="twitter:card" content="summary_large_image">
+ <meta name="twitter:title" content="GPU 与 Kernel 如何运转：从线程调度到机器人碰撞检测 · WangN2">
+ <meta name="twitter:description" content="沿一次 Kernel 启动理解 Warp 编译、线程块与 SM、访存、分支和同步，再用近接触碰撞案例解释数值可靠性、性能计时与部署成本。">
+ <meta name="twitter:image" content="https://wangn2.github.io/assets/og.png">
+ <meta property="article:published_time" content="2026-12-08"><meta property="article:modified_time" content="2026-12-08"><meta property="article:section" content="工程与协作">
+ <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"GPU 与 Kernel 如何运转：从线程调度到机器人碰撞检测","description":"沿一次 Kernel 启动理解 Warp 编译、线程块与 SM、访存、分支和同步，再用近接触碰撞案例解释数值可靠性、性能计时与部署成本。","url":"https://wangn2.github.io/notes/gpu-kernel-warp.html","mainEntityOfPage":"https://wangn2.github.io/notes/gpu-kernel-warp.html","inLanguage":"zh-CN","author":{"@type":"Person","name":"WangN2","url":"https://github.com/WangN2"},"publisher":{"@type":"Person","name":"WangN2"},"isPartOf":{"@type":"WebSite","name":"WangN2 · 机器人技术笔记","url":"https://wangn2.github.io/"},"about":["GPU","Kernel","CUDA","NVIDIA Warp"],"datePublished":"2026-12-08","dateModified":"2026-12-08"}</script>
+ <!--/meta-->
+ <title>GPU 与 Kernel 如何运转：从线程调度到机器人碰撞检测 · WangN2</title>
+ <meta name="description" content="沿一次 Kernel 启动理解 Warp 编译、线程块与 SM、访存、分支和同步，再用近接触碰撞案例解释数值可靠性、性能计时与部署成本。">
+ <link rel="stylesheet" href="../assets/site.css">
+ <link rel="stylesheet" href="../assets/tactile/article.css">
+<link rel="stylesheet" href="../assets/reading.css">
+<link rel="stylesheet" href="../assets/katex/katex.min.css">
+<script defer src="../assets/reading.js"></script>
+</head>
+<body><header class="site-header wrap"><a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W.</span><span>WangN2<span class="brand-sub">机器人技术笔记</span></span></a><nav aria-label="主导航"><a href="../index.html#lab">实验室</a><a href="../guide/">选型</a><a href="../series/">笔记</a></nav></header>
+<main class="wrap"><article class="article">
+<!-- breadcrumb:start -->
+<nav class="crumb" aria-label="当前位置"><a href="../series/" data-library>笔记库</a> › <a href="../series/?topic=%E5%85%B7%E8%BA%AB%E6%A8%A1%E5%9E%8B">具身模型</a></nav>
+<!-- breadcrumb:end -->
+<p class="eyebrow">NOTE 35 / 工程与协作 · GPU 与并行计算</p><h1>GPU 与 Kernel 如何运转：从线程调度到机器人碰撞检测</h1><p class="lede">沿一次 Kernel 启动理解 Warp 编译、线程块与 SM、访存、分支和同步，再用近接触碰撞案例解释数值可靠性、性能计时与部署成本。</p><div class="article-meta"><span><time datetime="2026-12-08">2026-12-08</time></span><span>约 18 分钟</span><span>工程与协作</span><a class="series-link" href="../series/">全系列 ›</a></div>{{ARTICLE_BODY}}
+<!-- navigation:start -->
+<nav class="note-nav" aria-label="笔记导航"><a href="../series/" data-library>返回笔记库</a><a href="./lingbot-vla2.html"><small>相关阅读</small>LingBot-VLA 2.0：从看懂指令到连续动作</a><a href="./vla-g2-deploy.html"><small>相关阅读</small>把大模型放在闭环外面</a></nav>
+<!-- navigation:end -->
+</article></main>
+ <footer class="site-footer wrap"><span>WangN2 · 机器人技术笔记</span><a href="../index.html">返回主页</a></footer>
+</body></html>

@@ -1,0 +1,92 @@
+<p>一段 Python 函数，加上 <code>@wp.kernel</code>，就能让 GPU 同时处理成千上万份数据。但函数到底在哪里运行？一百万个线程意味着一百万个核心吗？为什么一段运算很少的代码仍然很慢？为什么公共函数只改一行，部署时却可能等待重新编译？</p>
+<p>本文沿着一次 Kernel 的生命周期回答这些问题：从主机提交，到线程调度、内存访问、结果同步，再到机器人碰撞检测中的数值可靠性。重点是建立能用于读代码、分析性能和排查故障的执行模型。</p>
+<p class="callout"><strong>资料与范围。</strong>文章基于用户提供的六页 GPU/Warp 研发笔记，并对照 NVIDIA CUDA 与 Warp 官方文档补充基础机制。案例数字为原稿记录，本次未重跑原项目或 GPU 基准。内部仓库、文件路径、任务号、设备号与提交标识已省略。下文以 NVIDIA CUDA 的普通 SIMT Kernel 为主，架构上限和具体接口应以实际 GPU、驱动与 Warp 版本为准。</p>
+<h2 id="terms">1. 先区分 GPU、CUDA、Kernel 和两种 Warp</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="技术概念对照"><table><thead><tr><th>概念</th><th>在系统中扮演什么角色</th></tr></thead><tbody><tr><td>GPU</td><td>执行大量并行工作项的硬件，包含多个流式多处理器、缓存、显存与其他专用单元。</td></tr><tr><td>CUDA</td><td>NVIDIA GPU 的并行编程平台，提供执行模型、工具链和运行接口。</td></tr><tr><td>Kernel</td><td>设备计算的入口程序。一次启动指定逻辑工作规模，许多线程执行同一份程序、处理不同数据。</td></tr><tr><td>硬件 warp</td><td>NVIDIA SIMT 模型中由 32 个线程组成的执行组织单位。</td></tr><tr><td>NVIDIA Warp</td><td>从带类型的 Python 函数生成本机代码的编程框架，可面向 CPU 或 CUDA 设备。</td></tr></tbody></table></div>
+<p>大写的 <strong>Warp 框架</strong>和小写的 <strong>warp 线程组</strong>不是同一层概念。使用 Warp 编写程序，不代表用户只启动一个硬件 warp；不使用 Warp 框架，CUDA Kernel 仍然由硬件 warp 执行。</p>
+<p>CPU 通常擅长复杂控制流和低延迟的串行工作，GPU 则通过大量并发工作提高整体吞吐。这里并非互斥：CPU 也有 SIMD 与多核，GPU 也支持分支。真正的选型问题是：工作能否拆分、数据是否足够多、搬运成本能否摊薄，以及每个工作项是否存在很长的依赖链。</p>
+<h2 id="launch">2. 一次启动：代码生成、提交和执行是三个阶段</h2>
+<figure><a href="../assets/gpu-kernel/launch.svg"><img src="../assets/gpu-kernel/launch.svg" width="1440" loading="lazy" alt="一次启动的编译、提交与执行路径。"></a><figcaption>图 1 · 一次启动的编译、提交与执行路径。 点击查看大图。</figcaption></figure>
+<p>在 Warp 中，宿主 Python 负责分配数组、选择设备、组织参数并发起启动；Kernel 与设备函数被编译成静态类型的本机代码。GPU 并不是为每个线程启动一个 Python 解释器，也不是在设备上重复执行普通 Python 字节码。Kernel 内可用的语言特性因此受到限制。参见 <a href="https://nvidia.github.io/warp/latest/user_guide/programming_model.html">Warp 编程模型</a>。</p>
+<p>首次运行可能涉及上下文初始化、生成 CUDA 代码、编译、模块加载和必要的驱动 JIT。PTX 是虚拟指令集表示，设备最终执行的是针对硬件的机器指令；具体产物和缓存路径依赖工具链配置，不能把“生成 PTX”一律等同于全部编译工作结束。</p>
+<p>编译产物准备好后，主机把执行工作提交到 CUDA stream。提交通常是异步的，函数返回时 GPU 可能尚未执行完，甚至尚未开始。这意味着 CPU 可继续准备下一批数据，但在读取依赖结果前必须正确同步。完整机制见 <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html">CUDA 异步执行文档</a>。</p>
+<h2 id="first-kernel">3. 从一个能看懂的 Kernel 开始</h2>
+<p>下面是独立教学示例，计算 <em>yᵢ=xᵢ²</em>。输入、输出长度相同，每个逻辑线程只写自己的位置，因此线程间没有写冲突。此示例未在本次环境中运行 CUDA；需要安装兼容版本的 Warp 并具有可用的 NVIDIA GPU。</p>
+<pre><code>import warp as wp
+
+@wp.kernel
+def square(x: wp.array(dtype=wp.float32),
+           y: wp.array(dtype=wp.float32)):
+    i = wp.tid()
+    y[i] = x[i] * x[i]
+
+wp.init()
+x = wp.array([1.0, 2.0, 3.0, 4.0],
+             dtype=wp.float32, device="cuda:0")
+y = wp.empty_like(x)
+wp.launch(square, dim=4, inputs=[x], outputs=[y],
+          device="cuda:0")
+wp.synchronize_device("cuda:0")
+print(y.numpy())  # 预期：[1. 4. 9. 16.]</code></pre>
+<p><code>wp.tid()</code> 给出当前逻辑工作项的索引。线程 2 读取 x[2] 并写入 y[2]；它不是“第 2 个物理核心”。<code>@wp.kernel</code> 声明启动入口，<code>@wp.func</code> 则用于被 Kernel 或其他设备函数调用的内部逻辑。一次设备函数调用通常不构成新的独立 Kernel 启动。</p>
+<p>这里的 <code>dim=4</code> 表达 Warp 逻辑工作规模，不是 CUDA 的线程块大小。原生 CUDA C++ 一维索引通常写作 <code>i = blockIdx.x * blockDim.x + threadIdx.x</code>；当启动线程槽位超过数组长度时，需要 <code>if (i &lt; n)</code> 保护访问。不要将两套启动接口的参数含义直接互换。</p>
+<h2 id="hardware">4. 线程如何落到硬件：Grid、Block、Warp 与 SM</h2>
+<figure><a href="../assets/gpu-kernel/hierarchy.svg"><img src="../assets/gpu-kernel/hierarchy.svg" width="1440" loading="lazy" alt="逻辑线程与 SM 的映射，以及资源对驻留的限制。"></a><figcaption>图 2 · 逻辑线程与 SM 的映射，以及资源对驻留的限制。 点击查看大图。</figcaption></figure>
+<p>原生 CUDA 将一次启动的线程组织为 grid，grid 包含多个 thread block，每个 block 再按线性线程索引分成 warp。以 N=1000、每块 256 个线程为例，需要 ceil(1000/256)=4 个块；每块包含 8 个完整 warp，最后一个块只有 232 个有效元素索引。</p>
+<p>普通线程块内的线程驻留在同一个 SM 上，便于使用块内共享内存和同步。SM 可以同时驻留多个块；当资源允许时，调度器从就绪的 warp 中选择指令执行。一个 warp 等待内存或依赖时，其他就绪 warp 可能继续推进，从而隐藏部分延迟。详见 <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-kernel-programming.html">CUDA 硬件执行模型</a>。</p>
+<p>“32 个线程组成一个 warp”不意味着任意一条指令都在一个时钟周期完成，也不意味着每个线程永久占有一个 CUDA core。指令类型、执行管线、依赖与资源吞吐共同决定进度。Tensor Core 面向特定矩阵运算，普通几何查询不会因为运行在 GPU 上就自动转化成 Tensor Core 加速。</p>
+<p><strong>Occupancy</strong> 通常描述驻留活跃 warp 数与硬件允许最大值的比率。线程使用寄存器越多、块使用共享内存越多，可驻留的块数就可能减少。但更高 occupancy 不必然更快：减少寄存器若导致溢出到内存，或为了增加并发而失去数据复用，都可能降低性能。</p>
+<h2 id="memory">5. Kernel 常常在搬数据，而不是在做乘法</h2>
+<figure><a href="../assets/gpu-kernel/memory.svg"><img src="../assets/gpu-kernel/memory.svg" width="1440" loading="lazy" alt="访存连续性与存储层次；事务数量仅为限定条件下的示意。"></a><figcaption>图 3 · 访存连续性与存储层次；事务数量仅为限定条件下的示意。 点击查看大图。</figcaption></figure>
+<p>平方示例每个元素至少读取一个 FP32 并写回一个 FP32，按理想流式处理估计为 8 字节数据、1 次乘法，算术强度约为 0.125 FLOP/B。输入很大、启动开销已摊薄时，这类 Kernel 更容易受数据带宽限制。这个估计不是实测；缓存命中、写策略和其他开销会改变真实流量。</p>
+<p>优化首先看同一 warp 的地址分布。相邻线程读取连续、对齐的数据，可以让内存请求更有效地合并。若每个线程跨很大步长取一个数，搬回的扇区可能只有很小一部分被使用。图中比较的是受限扇区模型下的示例，不能直接当作固定的 8 倍性能差。</p>
+<p>寄存器通常保存线程的局部状态；共享内存允许块内线程显式复用数据；全局内存保存跨 Kernel 的数组并经过缓存访问。尤其要注意 CUDA 的 <em>local memory</em>：它表示线程私有的地址空间，不是“本地所以很快”；寄存器溢出或某些局部数组可能落入设备内存路径。</p>
+<p>共享内存也不是免费缓存。搬入共享内存需要指令和同步，访问布局可能产生 bank conflict，而且容量消耗会限制驻留块数。只有数据被充分复用时，收益才可能覆盖这些代价。布局与带宽优化可参阅 <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/">CUDA Best Practices Guide</a>。</p>
+<h2 id="branches">6. 分支、循环与同步：不规则任务为什么难优化</h2>
+<figure><a href="../assets/gpu-kernel/divergence.svg"><img src="../assets/gpu-kernel/divergence.svg" width="1440" loading="lazy" alt="分支长尾与同步作用域。"></a><figcaption>图 4 · 分支长尾与同步作用域。 点击查看大图。</figcaption></figure>
+<p>线程各自有状态和控制流，但同一 warp 中线程走不同路径时，硬件需要按活跃线程集合处理相应指令。某些线程执行 A 路径时，其他线程在该指令上不产生有效结果。短条件有时会被编译成谓词执行；不能仅凭源码出现 if，就认定一定产生严重的分支代价。</p>
+<p>碰撞检测更常见的问题是迭代次数不同。同一 warp 中，有的查询很快发现物体分离，有的还在更新单纯形，有的需要更复杂的穿透处理。已结束的工作项不再贡献有效计算，长尾查询继续占用执行进度。按类型或难度分桶、压缩活跃队列可以减少浪费，但也会增加排序、压缩、额外 Kernel 和内存流量。</p>
+<p>独立线程调度并不消除数据依赖。块内协作需要正确使用屏障；warp 级协作需要匹配的同步和活跃掩码；原子操作保护特定内存更新，但不等于所有线程在此集合。不能假设线程“看起来一起执行”就自动保证数据可见。基础规则见 <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html">SIMT Kernel 编程</a>。</p>
+<p>普通线程块不保证同时驻留，也不保证固定先后顺序。让所有块在设备上忙等一个自制全局屏障，可能使已驻留块占满资源、未驻留块无法到达屏障。常见实现将算法拆成多个 Kernel 阶段；需要网格级同步时，应采用满足硬件与启动条件的专用协作机制。</p>
+<h2 id="streams">7. Stream 保证顺序，不保证所有工作同时运行</h2>
+<p>同一 stream 中，操作遵循提交顺序。例如 Kernel B 依赖 Kernel A 写出的数组，可以将二者放入同一 stream；跨 stream 的依赖则需要事件或其他明确同步。多个 stream 为并发提供机会，是否真正重叠仍取决于设备能力、资源占用、数据传输方式和依赖关系。</p>
+<p>每次启动后都做全设备同步，虽然便于调试，却可能破坏流水线重叠。反过来完全不同步，主机可能在结果尚未完成时使用它。工程上要表达必要依赖，而非在“每步强制等待”和“完全不等待”之间二选一。</p>
+<p>大量很小的 Kernel 容易被启动开销主导。合并 Kernel 可以减少提交与中间读写，但也可能增加寄存器压力、分支复杂度和编译时间。CUDA Graphs 适合重复执行相对稳定的操作图，以降低部分主机提交开销；它不会自动修复低效的访存布局，也不会让不正确的依赖变正确。</p>
+<h2 id="collision">8. 从数组计算到批量碰撞查询</h2>
+<p>原稿中的典型任务是：为一批候选机器人姿态检查多组物体对。设状态数为 S、物体对数为 P，逻辑工作域可写成 S×P。以 3 个状态、4 个物体对为例，共 12 个查询位置；这只是教学规模，不对应现场实际负载。</p>
+<pre><code># 概念示意，不是完整可运行的碰撞实现
+@wp.kernel
+def query_batch(...):
+    state, pair = wp.tid()
+    # 读取该状态的位姿和该物体对的几何
+    # 执行距离查询；必要时处理穿透
+    # 写入 distance[state, pair] 与有效性标记
+
+# 逻辑启动规模：dim=(state_count, pair_count)</code></pre>
+<p>规则网格的优点是索引简单、结果位置明确；如果只有一部分物体对需要查询，可以将活跃项压缩到一维队列，由队列索引间接取得状态和物体对。队列减少无效工作，却也引入间接访存和构造成本。哪条路径更好，要看稀疏程度、数据复用和工作项长尾。</p>
+<p>几何数组可常驻设备，变化的位姿与候选状态批量传入，结果在必要的边界集中读取。若每个物体对都从 CPU 单独传输、启动、等待并回传，即使距离 Kernel 很快，端到端流程仍可能被小传输与同步主导。</p>
+<h2 id="numerics">9. 并行之外：近接触距离为什么会算得不稳定</h2>
+<figure><a href="../assets/gpu-kernel/geometry.svg"><img src="../assets/gpu-kernel/geometry.svg" width="1440" loading="lazy" alt="近接触误差与不同容差的职责。"></a><figcaption>图 5 · 近接触误差与不同容差的职责。 点击查看大图。</figcaption></figure>
+<p>原稿记录的一组凸体相距约 0.765 μm。已有实现包含一条较稳定的分离方向计算路径，却因条件判断排除了部分极近但已分离的样本。修复扩大了该路径的适用范围，同时保留需要穿透处理的分支和过短向量保护。</p>
+<p>GJK 将两个凸体的距离转化为原点到 Minkowski 差集的距离：A−B={a−b | a∈A,b∈B}。它通过方向支撑点逐步更新单纯形，不需要显式生成整个差集。相交时原点位于差集内；具体实现可在需要时交给 EPA 等方法处理穿透信息。</p>
+<p>数值困难出现在相近坐标相减：两个坐标各自已有舍入误差，当差向量非常短时，相对误差可能被显著放大。把向量归一化只能改变长度，无法恢复已经丢失的方向。举例，真实差向量为 (0.765,0) μm，假设横向误差为 0.1 μm，方向偏差 arctan(0.1/0.765)≈7.45°；这是教学计算，不是现场测得的角度。</p>
+<p>使用单纯形中的最近向量，可以减少分别构造两个世界坐标再相减造成的额外误差，但不保证消除所有浮点误差。提高精度、改变坐标原点、改进算法分支与设置合理容差都可能有帮助，必须结合数值条件和性能评估。</p>
+<p>原稿明确区分四类量：10⁻¹⁰ m 是数值分支中的向量尺度阈值，1 μm 是案例迭代容差，0.1 mm 是距离证书容差，实际要求的净空则来自物体对配置。<strong>查询有效不代表姿态可行；姿态可行也不代表整段轨迹可行。</strong>这些阈值不能互换，更不能把算法容差解释成允许接触的范围。</p>
+<h2 id="validation">10. 正确性要独立验证，性能要分层计时</h2>
+<figure><a href="../assets/gpu-kernel/measure.svg"><img src="../assets/gpu-kernel/measure.svg" width="1440" loading="lazy" alt="正确性验证与分层性能测量。"></a><figcaption>图 6 · 正确性验证与分层性能测量。 点击查看大图。</figcaption></figure>
+<p>原稿采用一个冻结样本加十二个微扰：沿三个轴分别施加 ±0.1 μm 与 ±10 μm，形成 13 组输入。用独立 CPU 参考距离对照两种 GPU 查询模式，分别检查结果有效性和任务净空条件。按原记录，样本得到有效查询，但仍因净空不足被拒绝。修复数值路径不能以放宽任务约束为代价。</p>
+<p>原记录还包含冻结规划回放通过；后续真机流程在到达目标阶段前因其他状态时效问题停止。因此能确认的是所记录的离线回归范围，不能将其写成现场整流程验收完成，也不能仅凭 CPU/GPU 一致就证明参考算法必然正确。</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="技术概念对照"><table><thead><tr><th>计时对象</th><th>怎么测</th><th>常见误判</th></tr></thead><tbody><tr><td>主机提交耗时</td><td>围绕启动调用使用主机时钟</td><td>将异步提交返回当成 GPU 完成</td></tr><tr><td>设备 Kernel 耗时</td><td>预热后，用同一 stream 的设备事件包围目标操作，读取前等待事件完成</td><td>混入编译、不同流依赖或其他工作</td></tr><tr><td>端到端耗时</td><td>覆盖输入准备、传输、计算、同步和结果消费</td><td>只优化 Kernel，却宣称整体同幅提速</td></tr><tr><td>冷启动耗时</td><td>单独记录初始化、编译、加载与首次求解</td><td>将首次运行等待当成每次查询成本</td></tr></tbody></table></div>
+<p>可先用系统级时间线检查 CPU 空洞、传输、同步和 Kernel 间隙，再分析单个 Kernel 的带宽、分支、寄存器、占用与停顿。测试需要记录输入规模与分布；平均值之外保留中位数、尾延迟和最坏样本。对短 Kernel，重复测量有帮助，但重复批次仍应与实际业务负载区分。</p>
+<p>一个粗略下界可写为 t≥max(F/P, B/BW)，其中 F 为运算量，B 为相关存储层级上的传输量，P 与 BW 为该路径的可用计算吞吐和带宽。这是理想化瓶颈分析，不包含全部启动、依赖、分歧和同步成本，不能代替测量。</p>
+<h2 id="compilation">11. 公共函数改一行，为什么部署要重新等待</h2>
+<p>设备函数通过调用关系进入 Kernel 编译产物。即使某个调用方文件没有变化，它依赖的公共函数改变后，相关模块仍可能需要重新生成、编译或加载。影响面由编译依赖决定，不只由代码差异行数决定。</p>
+<p>原稿提到两次不同口径的等待记录：一个是同事截图反馈的模块编译时间，另一个是部署记录中的首次等待超时。本文不将它们作为 GPU 性能比较，也不将其解释为单次碰撞查询耗时；确认一次部署的具体开销，需要该设备的加载、编译与等待日志。</p>
+<p>交付时应分开验证冷缓存、缓存命中启动、首次求解和稳定运行。使用独立测试缓存，避免直接清理现场可用缓存。缓存兼容性需要考虑代码、框架版本、编译选项及目标架构等因素，命中规则应以所用版本文档为准。</p>
+<p>公共 GPU 逻辑的评审应回答四个问题：哪些入口间接调用它；哪些数值边界需要回归；冷启动与预热是否影响上线窗口；失败时如何回退并确认结果。算法正确性和部署可恢复性共同决定变更是否可交付。</p>
+<h2 id="takeaways">12. 用这六个问题读懂一个 Kernel</h2>
+<ol><li><strong>工作项是什么？</strong>一个元素、一组矩阵片段，还是一个状态与物体对？</li><li><strong>索引映射到哪份数据？</strong>边界是否有效，输出是否存在竞争？</li><li><strong>数据从哪里来？</strong>是否连续、能否复用、是否发生溢出或频繁主机传输？</li><li><strong>线程何时等待？</strong>依赖、访存、分支长尾和同步分别占多少？</li><li><strong>结果如何被信任？</strong>参考实现、容差、异常状态与反例是否齐全？</li><li><strong>测量包含哪些阶段？</strong>编译、提交、设备执行与端到端等待是否分开？</li></ol>
+<p>GPU 的高吞吐来自把足够多的就绪工作送入合适的执行和存储路径。Kernel 是组织这些工作的入口，线程索引决定谁处理什么，warp 与 SM 决定怎样推进，内存布局决定数据供应效率，同步与数值验证决定结果是否可信。理解这些关系，才有依据判断一次优化究竟改善了哪里。</p>
+<h2 id="references">13. 资料与延伸阅读</h2>
+<p>案例来源：用户提供的 2026-12-08 六页 GPU/Warp 研发笔记。公开版重新组织与绘图，不附包含内部链接和现场标识的原始文件。官方资料核对日期为 2026-12-08；latest 页面会变化，复现应固定版本。</p>
+<ul><li><a href="https://nvidia.github.io/warp/latest/user_guide/programming_model.html">Warp Programming Model</a>：宿主与设备边界、编译模型、逻辑线程。</li><li><a href="https://nvidia.github.io/warp/v1.13/user_guide/basics.html">Warp Basics（版本化文档）</a>：数组、Kernel 与启动入门。</li><li><a href="https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html">Writing SIMT Kernels</a>：线程层级与线程协作。</li><li><a href="https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-kernel-programming.html">Advanced Kernel Programming</a>：硬件执行模型与 warp 调度。</li><li><a href="https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html">Asynchronous Execution</a>：stream、event 与异步依赖。</li><li><a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/">CUDA Best Practices Guide</a>：访存、计时和优化方法。</li></ul>

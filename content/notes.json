@@ -420,6 +420,17 @@
       "topics": [
         "工程与协作"
       ]
+    },
+    {
+      "slug": "gpu-kernel-warp",
+      "title": "GPU 与 Kernel 如何运转：从线程调度到机器人碰撞检测",
+      "summary": "沿一次 Kernel 启动理解 Warp 编译、线程块与 SM、访存、分支和同步，再用近接触碰撞案例解释数值可靠性、性能计时与部署成本。",
+      "date": "2026-12-08",
+      "minutes": 14,
+      "category": "basics",
+      "topics": [
+        "工程与协作"
+      ]
     }
   ]
 }
