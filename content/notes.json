@@ -442,6 +442,18 @@
       "topics": [
         "工程与协作"
       ]
+    },
+    {
+      "slug": "embodied-llm-three-limits",
+      "title": "大模型接不进控制环的三个原因",
+      "summary": "慢、窄、不分层。把大模型接入机器人的三个约束归到同一组问题，附动作块与推理延迟的算术。",
+      "date": "2026-12-10",
+      "minutes": 9,
+      "category": "applications",
+      "topics": [
+        "具身模型",
+        "工程与协作"
+      ]
     }
   ]
 }

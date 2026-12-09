@@ -1,8 +1,8 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const read=f=>fs.readFileSync(path.join(__dirname,'../site',f),'utf8');
-const groups={basics:['kinematics','swerve-base','apriltag','hand-eye','collision-envelope','costmap','nvjpeg','optimizer-muon','cuda','calibration','cem','data-formats','cam-calibration','fk-ik-g2-left-arm','sam-visp-visual-servo','gpu-kernel-warp'],models:['lingbot-vla2','vla-g2-deploy','genie4-vs-astra','ensemble','training-stack','harnessvln','fsd-v15-reality-view','lingbot-vla-forward'],applications:['tray-grasp','grasp-timeline','train-5k','astra-robot-admission','embodied-data','astra-g2-autonomous-navigation','localization-gpu','harness-engineering','g2-multi-agent','tactile-sensing','g2-agent-architecture','acupuncture-robotics']};
+const groups={basics:['kinematics','swerve-base','apriltag','hand-eye','collision-envelope','costmap','nvjpeg','optimizer-muon','cuda','calibration','cem','data-formats','cam-calibration','fk-ik-g2-left-arm','sam-visp-visual-servo','gpu-kernel-warp'],models:['lingbot-vla2','vla-g2-deploy','genie4-vs-astra','ensemble','training-stack','harnessvln','fsd-v15-reality-view','lingbot-vla-forward'],applications:['tray-grasp','grasp-timeline','train-5k','astra-robot-admission','embodied-data','astra-g2-autonomous-navigation','localization-gpu','harness-engineering','g2-multi-agent','tactile-sensing','g2-agent-architecture','acupuncture-robotics','embodied-llm-three-limits']};
 for(const file of ['series/index.html']){
- test(file+' lists all thirty-three notes once in approved fifteen/eight/ten categories',()=>{
+ test(file+' lists all thirty-seven notes once in approved sixteen/eight/thirteen categories',()=>{
   const html=read(file), all=[];
   for(const [id,expected] of Object.entries(groups)){
    const section=html.match(new RegExp('<section[^>]+data-category="'+id+'"[^>]*>([\\s\\S]*?)</section>'));
@@ -11,7 +11,7 @@ for(const file of ['series/index.html']){
    assert.deepEqual(listed,expected);all.push(...listed);
    assert.ok(section[1].includes(expected.length+' 篇'),'visible count');
   }
-  assert.equal(new Set(all).size,36);
+  assert.equal(new Set(all).size,37);
   assert.doesNotMatch(html, /八篇基础|基础八篇|中间不要跳|前八篇串起/);
  });
  test(file+' exposes separate optional engineering and model routes',()=>{

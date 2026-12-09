@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <!--meta-->
+ <link rel="canonical" href="https://wangn2.github.io/notes/embodied-llm-three-limits.html">
+ <meta name="theme-color" content="#f7f9fc"><meta name="author" content="WangN2">
+ <link rel="icon" href="../assets/favicon.ico" sizes="32x32">
+ <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+ <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+ <meta property="og:type" content="article"><meta property="og:site_name" content="WangN2 · 机器人技术笔记"><meta property="og:locale" content="zh_CN">
+ <meta property="og:title" content="大模型接不进控制环的三个原因 · WangN2">
+ <meta property="og:description" content="慢、窄、不分层。三个看似独立的问题，其实是同一个设计错误的三张面孔。">
+ <meta property="og:url" content="https://wangn2.github.io/notes/embodied-llm-three-limits.html">
+ <meta property="og:image" content="https://wangn2.github.io/assets/og.png">
+ <meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+ <meta property="og:image:alt" content="WangN2 机器人技术笔记：让机器人知识，动起来。旁边是 G2 人形机器人整机渲染">
+ <meta name="twitter:card" content="summary_large_image">
+ <meta name="twitter:title" content="大模型接不进控制环的三个原因 · WangN2">
+ <meta name="twitter:description" content="慢、窄、不分层。三个看似独立的问题，其实是同一个设计错误的三张面孔。">
+ <meta name="twitter:image" content="https://wangn2.github.io/assets/og.png">
+ <meta property="article:published_time" content="2026-12-10"><meta property="article:modified_time" content="2026-12-10"><meta property="article:section" content="具身智能">
+ <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"大模型接不进控制环的三个原因","description":"慢、窄、不分层。三个看似独立的问题，其实是同一个设计错误的三张面孔。","url":"https://wangn2.github.io/notes/embodied-llm-three-limits.html","mainEntityOfPage":"https://wangn2.github.io/notes/embodied-llm-three-limits.html","inLanguage":"zh-CN","author":{"@type":"Person","name":"WangN2","url":"https://github.com/WangN2"},"publisher":{"@type":"Person","name":"WangN2"},"isPartOf":{"@type":"WebSite","name":"WangN2 · 机器人技术笔记","url":"https://wangn2.github.io/"},"about":["具身智能","VLA","分层控制"],"datePublished":"2026-12-10","dateModified":"2026-12-10"}</script>
+ <!--/meta-->
+ <title>大模型接不进控制环的三个原因 · WangN2</title>
+ <meta name="description" content="慢、窄、不分层。三个看似独立的问题，其实是同一个设计错误的三张面孔。">
+ <link rel="stylesheet" href="../assets/site.css">
+ <link rel="stylesheet" href="../assets/embodied/eb.css">
+</head>
+<body><header class="site-header wrap"><a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W.</span><span>WangN2<span class="brand-sub">机器人技术笔记</span></span></a><nav aria-label="主导航"><a href="../index.html#lab">实验室</a><a href="../guide/">选型</a><a href="../series/">笔记</a></nav></header>
+<main class="wrap"><article class="article">
+<!-- breadcrumb:start -->
+<nav class="crumb" aria-label="当前位置"><a href="../series/" data-library>笔记库</a> › <a href="../series/?topic=%E5%85%B7%E8%BA%AB%E6%A8%A1%E5%9E%8B">具身模型</a></nav>
+<!-- breadcrumb:end -->
+ <p class="eyebrow">NOTE 29 / 具身智能 · 系统架构</p>
+ <h1>大模型接不进控制环的三个原因</h1>
+ <p class="lede">慢、窄、不分层。三个看起来独立的问题，其实是同一个设计错误的三张面孔。</p>
+  <div class="article-meta"><span><time datetime="2026-12-10">2026-12-10</time></span><span>约 9 分钟</span><span>系统架构</span><a class="series-link" href="../series/">全系列 ›</a></div>
+
+ <p>有人问我三个问题：大模型太慢怎么办、LLM 和 VLA 之间传什么、人脑只有一个为什么能同时做战略和战术。写下来发现，这三个问题其实是同一个问题的三个切面：<strong>带宽、时标、分层</strong>。</p>
+ <p class="callout"><strong>关于证据。</strong>文中引用的三篇工作我都核对过原文摘要，数字与论文一致；但有两处常见表述是错的，我在第 3 节和第 6 节分别标出。标「我的判断」的地方是我的观点，不是论文结论。</p>
+
+  <nav class="toc" aria-labelledby="toc-title">
+   <p class="toc-title" id="toc-title">本文目录</p>
+   <ol>
+   <li><a href="#same">1. 三个问题其实是同一个</a></li>
+   <li><a href="#slow">2. 慢：瓶颈不在模型，在调用方式</a></li>
+   <li><a href="#routes">3. 五条路线，和一个被普遍误读的数字</a></li>
+   <li><a href="#chunk">4. 动作块：把等待藏起来</a></li>
+   <li><a href="#interface">5. 窄：LLM 和 VLA 之间到底传什么</a></li>
+   <li><a href="#bandwidth">6. 更正：不是带宽不够，是模态不对</a></li>
+   <li><a href="#brain">7. 人脑：一个基底，多个时标</a></li>
+   <li><a href="#borrow">8. 五个可以借鉴的机制</a></li>
+   <li><a href="#interrupt">9. 两个被普遍忽略的工程问题</a></li>
+   <li><a href="#arch">10. 一个可落地的参考架构</a></li>
+   <li><a href="#limits">11. 边界</a></li>
+   </ol>
+  </nav>
+ <h2 id="same">1. 三个问题其实是同一个</h2>
+ <p>把三个问题翻译一下，它们问的是同一件事：</p>
+ <table class="coordinates compare"><thead><tr><th>你的问题</th><th>真正的约束</th><th>错在哪</th></tr></thead><tbody>
+  <tr><td>大模型太慢</td><td><strong>时标</strong></td><td>想让一个 300 ms 的东西去满足 10 ms 的要求</td></tr>
+  <tr><td>只传文字会丢信息</td><td><strong>带宽</strong></td><td>用语义压缩过的表示去承载几何与动力学</td></tr>
+  <tr><td>人脑只有一个却什么都能做</td><td><strong>分层</strong></td><td>以为「一个模型」就意味着「一个频率」</td></tr>
+ </tbody></table>
+ <p>共同的根子是一句话：<strong>把智能当成一次大推理，而不是一个多时标的系统。</strong></p>
+
+ <h2 id="slow">2. 慢：瓶颈不在模型，在调用方式</h2>
+ <p>先算清楚账。控制环要 50–100 Hz，也就是每 10–20 ms 出一次指令；7B 级 VLA 单次推理通常几十到几百毫秒。差距是 10–50 倍。</p>
+ <p>这个差距<strong>不可能靠「把模型训快」抹平</strong>，因为分母是物理时间。所以正确的问题不是「怎么让它变快」，而是：</p>
+ <div class="formula">怎么让它少被调用、调用时与执行重叠、结果能流式消费</div>
+ <p>这三件事分别对应三层设计：<strong>降低调用频率</strong>（分层）、<strong>让计算与执行并行</strong>（异步）、<strong>让输出可以被提前消费</strong>（动作块）。</p>
+
+ <h2 id="routes">3. 五条路线，和一个被普遍误读的数字</h2>
+ <table class="coordinates compare"><thead><tr><th>路线</th><th>做法</th><th>代表</th></tr></thead><tbody>
+  <tr><td>快慢双系统</td><td>慢 VLM 做规划（1–10 Hz），快动作头做控制（50–200 Hz）</td><td>Figure Helix、GR00T N1、Gemini Robotics</td></tr>
+  <tr><td>单模型内部分工</td><td>两个系统<strong>部分共享参数</strong>，System 1 嵌在 System 2 里</td><td>Fast-in-Slow（NeurIPS 2025）</td></tr>
+  <tr><td>动作分块 + 流式执行</td><td>一次推理输出一段动作，跨块连续播放</td><td>ACT、Diffusion Policy、π0</td></tr>
+  <tr><td>生成头加速</td><td>flow matching 蒸馏成一步、量化、小模型</td><td>SmolVLA、π0 的 flow head</td></tr>
+  <tr><td>异步与按需调用</td><td>LLM 只在任务级调用，技能库复用，事件触发重规划</td><td>Code as Policies、分层策略</td></tr>
+ </tbody></table>
+
+ <h3 id="misread">被误读的数字：117.7 Hz 是什么</h3>
+ <p><a href="https://neurips.cc/virtual/2025/loc/san-diego/poster/119931">Fast-in-Slow</a> 在 NeurIPS 2025 报告了 chunk=8 时 <strong>117.7 Hz</strong> 的控制频率。这个数字经常被引用成「大模型跑到了 117 Hz」——<strong>这是错的</strong>。</p>
+ <p>它是 <strong>System 1 的执行频率</strong>，也就是动作块播放的速度。System 2 的推理时间一点没减少。真正的贡献是<em>部分共享参数</em>：两个系统不是一个套在另一个外面，而是共用一部分权重，让慢系统的表示能直接被快系统用上。</p>
+ <p class="callout"><strong>普遍存在的错误表述。</strong>「117.7 Hz」不等于「端到端延迟 8.5 ms」。首次动作仍然要等一次完整推理。这篇文章里我见过的最常见引用错误就是把这两个混为一谈。</p>
+ <p>顺带一提，<a href="https://neurips.cc/virtual/2026/loc/sydney/poster/156001">FASTER</a>（NeurIPS 2026）把「反应时间」拆成了 <strong>TTFA（time to first action）+ 执行视界</strong>，并指出 flow VLA 的固定采样调度会让系统<strong>必须等全部去噪步骤完成才能动第一下</strong>。这说明延迟优化已经细到调度层，而不只是模型层。</p>
+
+ <h2 id="chunk">4. 动作块：把等待藏起来</h2>
+ <p>动作块的核心不是「一次多算点」，而是<strong>让计算时间和播放时间重叠</strong>。这里有个很简单的算术，值得每个人都算一遍：</p>
+ <div class="formula">单块覆盖时长 = K / f　　需要同时在飞的块数 = ⌈推理延迟 / 单块覆盖时长⌉</div>
+ <p>拖一下下面三个参数，看看你现在的配置会不会让机器人停等。</p>
+
+ <section class="eb-lab" aria-labelledby="eb-title" data-ready="false">
+  <h3 id="eb-title">动作块够不够覆盖推理延迟</h3>
+  <p class="eb-hint">默认是常见配置：推理 300 ms、chunk 8 步、控制 100 Hz。试着把 chunk 调到 40 看看。</p>
+  <div class="eb-row">
+   <canvas data-canvas role="img" aria-label="慢层推理时间与快层动作块播放的时间轴对比，红色虚线框标出机器人停等的空档"></canvas>
+   <div class="eb-side">
+    <div class="eb-ctrl">
+     <label>推理延迟 <input type="range" data-in="T" min="50" max="2000" step="50" value="300"><output data-out="T">300 ms</output></label>
+     <label>动作块 K <input type="range" data-in="K" min="4" max="100" step="1" value="8"><output data-out="K">8 步</output></label>
+     <label>控制频率 <input type="range" data-in="f" min="20" max="200" step="10" value="100"><output data-out="f">100 Hz</output></label>
+    </div>
+    <dl class="eb-readout">
+     <div><dt>单块覆盖</dt><dd data-read="chunk">—</dd></div>
+     <div><dt>流水线深度</dt><dd data-read="depth">—</dd></div>
+     <div><dt>停等时频率</dt><dd data-read="stall">—</dd></div>
+     <div><dt>配置</dt><dd data-read="cfg">—</dd></div>
+    </dl>
+   </div>
+  </div>
+  <p class="eb-status" data-status role="status">—</p>
+ </section>
+
+ <p>默认配置下，8 步 @ 100 Hz 只覆盖 80 ms，而推理要 300 ms——<strong>缺口 220 ms</strong>。机器人播完一块就得停着等下一块，实际控制频率掉到 3.3 Hz。要维持 100 Hz，至少需要 4 块同时在飞。</p>
+ <p>这就是为什么「动作块」必须和「异步流水线」一起用。只加 chunk 长度不解决延迟，只是把等待换了个地方。</p>
+ <p><strong>而且 chunk 越长，反应越迟钝。</strong>首次动作之后，机器人要把这块播完才可能改变主意——这是下一节和第 9 节要处理的问题。</p>
+
+ <h2 id="interface">5. 窄：LLM 和 VLA 之间到底传什么</h2>
+ <p>先说结论：<strong>现代系统大多已经不传纯文字了</strong>，但要分清两种截然不同的架构。</p>
+ <p><strong>分离式</strong>：LLM 当规划器，VLA 当执行器。接口可以是文字（SayCan 的技能选择、Code as Policies 的代码调用），也可以是结构化中间量（子目标、3D 场景图、路点、抓取位姿）。</p>
+ <p><strong>一体化</strong>：VLA 内部就有 LLM/VLM。RT-2 把动作离散成 token 与语言同序列输出；π0 直接用 flow matching 头接在视觉语言主干上；Fast-in-Slow 让两个系统部分共享参数。这种情况下<strong>根本不存在「文字接口」</strong>，只有共享主干加连续动作头。</p>
+ <p>于是接口可以归成四层：</p>
+ <table class="coordinates compare"><thead><tr><th>接口</th><th>保留的信息</th><th>代价</th></tr></thead><tbody>
+  <tr><td>文本 / 代码</td><td>目标、约束、可解释、可审计</td><td>丢几何与动力学</td></tr>
+  <tr><td>离散动作 token</td><td>动作序列本身</td><td>量化粗糙，序列长</td></tr>
+  <tr><td><strong>连续隐状态</strong></td><td>高带宽，含不确定性</td><td>不可读，难调试</td></tr>
+  <tr><td>结构化表示</td><td>空间关系、可供性</td><td>需要额外感知模块</td></tr>
+ </tbody></table>
+
+ <h2 id="bandwidth">6. 更正：不是带宽不够，是模态不对</h2>
+ <p>这里我要纠正一个流传很广的论证。常见说法是：</p>
+ <p class="formula">「文字只有几百 bit/s，视觉是 Gbps 级，所以文字是低带宽瓶颈」</p>
+ <p><strong>这个比较不公平，而且会推出错误的结论。</strong></p>
+ <p>文字不是「同一信息的低带宽版本」，而是<strong>语义压缩之后</strong>的表示。一句「把杯子放到左边」，携带的<strong>任务相关信息</strong>可能比一帧 4K 图像更多——那一帧里 99% 的像素和这个任务无关。</p>
+ <p>真正丢掉的东西是<strong>模态</strong>：几何、动力学、时序、不确定性、可供性。不是「分辨率不够」。</p>
+ <p>区别在哪？如果按带宽论推理，结论会是「那就传更多 bit」——传图像、传点云、传视频。如果按模态论推理，结论是<strong>传对的模态</strong>，这恰恰是 latent 和结构化表示在做的事。</p>
+ <p><strong>一个把读者引向「堆带宽」的论证，方向是错的。</strong></p>
+ <p class="callout"><strong>我的判断。</strong>目前正在形成的共识可以概括成一句：<strong>文字负责意图，隐状态负责状态。</strong>目标、约束、失败原因用语言（人能审、能审计、能追责），几何与动力学走 latent 或结构化表示（机器能用、带宽够、保真度高）。</p>
+
+ <h2 id="brain">7. 人脑：一个基底，多个时标</h2>
+ <figure><img src="../assets/embodied/fig1_three_clocks.png" width="1366" height="766" loading="lazy" alt="三层时标架构：慢层 VLM、中层技能选择、快层动作头，向下的压缩意图与向上的预测误差，以及旁路的可中断性"><figcaption>图 1｜一个基底，三个节拍。</figcaption></figure>
+ <p>人脑不是「一个模型跑所有频率」，而是<strong>同一套皮层硬件，配上不同的环路和不同的时间常数</strong>。</p>
+ <p>这一点值得说清楚，因为它最容易被误读成「人脑只有一个模型，所以机器人也该只有一个模型」——那是把<strong>物理上的一个</strong>当成了<strong>功能上的一个</strong>。</p>
+
+ <h2 id="borrow">8. 五个可以借鉴的机制</h2>
+ <p><strong>① 皮层时间感受窗梯度。</strong>越高级的皮层，整合信息的时间窗越长。高层看分钟级的任务结构，低层看毫秒级的肌肉控制。</p>
+ <p><strong>② 单网络里的多种时间常数。</strong>循环动力学天然产生从快到慢的谱——慢流形、line attractor——不需要两套模型。这才是「一个基底」的真正含义。</p>
+ <p><strong>③ 预测编码。</strong>高层不断下发预测，只有「意外」才向上传递。<strong>计算按需发生</strong>，这本身就是省算力的机制，而不是附赠品。</p>
+ <p><strong>④ 神经调质切换模式。</strong>多巴胺、去甲肾上腺素不改变线路，只改变增益和模式——探索/利用、警觉/放松。对应到工程上就是<strong>门控</strong>。</p>
+ <p><strong>⑤ 习惯与目标导向的仲裁。</strong>快速的、模型无关的习惯，和慢速的、模型导向的规划并存，由不确定性决定谁接管。</p>
+ <p class="callout"><strong>注意一个顺序问题。</strong>①②常常被并列，但它们不是同一类东西：①是<strong>观察到的现象</strong>，②才是<strong>机制</strong>。把时间窗当成一个可以调的超参数是错的——它是从循环动力学里涌现出来的。</p>
+ <p>这些机制在机器人上已经有直接映射。<a href="https://huggingface.co/papers/2610.06805">H-JEPA</a>（arXiv 2610.06805，一作 Wancong Zhang）让每一层在自己的 latent 空间、自己的时间步长上预测，高层丢掉无法预测的快速细节、只保留慢变量。在 Visual AntMaze 上，三层结构把成功率从 <strong>18% 提到 73%</strong>，而且规划算力更少。</p>
+ <p><strong>但要小心外推。</strong>这是单一导航基准，18% 的基线本身也偏低，提升空间大是正常的。它能证明「分层在这个任务上有效」，<strong>不能</strong>证明「分层在操作任务上也一定有效」。</p>
+
+ <h2 id="interrupt">9. 两个被普遍忽略的工程问题</h2>
+ <p>前面这些都是「让系统跑起来」的问题。下面两个是「让它不出事」的问题，而在真机上，后者更容易翻车。</p>
+
+ <h3 id="preempt">① 可中断性</h3>
+ <p>慢系统正在算的时候，来了安全事件，<strong>必须能被抢占</strong>。</p>
+ <p>这不是理论问题。慢层规划要 2 秒，第 0.3 秒时有人伸手进了工作区，系统必须在剩下的 1.7 秒内安全停下——<strong>而不是等规划跑完</strong>。</p>
+ <p>工程上这意味着：慢层的计算必须是<strong>可取消</strong>的，快层必须有一个<strong>不经过层级</strong>的安全通路。很多架构图只画了向下和向上两条箭头，漏掉了这条横向的、最高优先级的通路。</p>
+ <p>而且它和动作块直接冲突：<strong>chunk 越长，停下之前的惯性越大。</strong>chunk=50 在 100 Hz 下是 500 ms 的既定动作——这已经超出很多安全距离的允许范围了。</p>
+
+ <h3 id="consistency">② 层与层之间的一致性由谁保证</h3>
+ <p>慢层给的目标和快层的执行必然有偏差。问题是：<strong>谁负责发现偏差、谁负责纠正、纠正到什么程度？</strong></p>
+ <p>三个可选答案，各有代价：</p>
+ <table class="coordinates compare"><thead><tr><th>策略</th><th>做法</th><th>代价</th></tr></thead><tbody>
+  <tr><td>快层自治</td><td>快层只管执行，不回头质疑目标</td><td>慢层错了会一路错到底</td></tr>
+  <tr><td>误差上报</td><td>快层把偏差作为「惊讶信号」上报，触发重规划</td><td>上报阈值难定，抖动</td></tr>
+  <tr><td>共享状态</td><td>两层读同一份世界状态，各自解释</td><td>状态本身要先对齐，工程量大</td></tr>
+ </tbody></table>
+ <p class="callout"><strong>我的判断。</strong>实际系统里三条都用，关键是要<strong>显式规定</strong>用哪条、阈值多少。<strong>没有规定的系统，等于默认了第一条</strong>——而第一条是最危险的：慢层一旦犯错，快层会忠实地把错误执行到底。</p>
+
+ <h2 id="arch">10. 一个可落地的参考架构</h2>
+ <p>把上面所有东西串起来：</p>
+<pre>低频（1–5 Hz）    VLM / LLM —— 目标理解、任务分解、失败归因
+        ↕ 共享 latent / 结构化子目标（不是纯文本）
+中频（10–30 Hz）  技能选择 / 世界模型滚动预测 / 约束检查
+        ↕ 动作块
+高频（50–200 Hz） 动作头 —— 流式执行、跨块连续
+        ↕ 惊讶信号（预测误差）触发向上重规划
+        ⤳ 安全事件旁路：直接抢占快层，不经过任何上游</pre>
+ <p>三条可执行的建议：</p>
+ <p><strong>① 接口上</strong>：语言只放意图与约束，状态走 latent 或结构化表示。别再试图用文字传几何。</p>
+ <p><strong>② 时标上</strong>：把「每帧都推理」改成「事件触发 + 动作块流式执行」。先用第 4 节那个算术确认你的 chunk 够不够覆盖推理延迟。</p>
+ <p><strong>③ 结构上</strong>：优先做时间尺度分离，而不是单纯堆大模型。H-JEPA 那类层次 latent 的意义在这里——它让「一个主干、多个速度」成为可能，而不是把三个模型硬拼起来。</p>
+
+ <h2 id="limits">11. 边界</h2>
+ <p>这篇里有几件事我说不准，列出来：</p>
+ <p><strong>① 分层不是免费的。</strong>每一层都要有自己的训练信号、自己的评估、自己的失败模式。三层的调试成本远大于一层——H-JEPA 那类工作省的是<strong>规划算力</strong>，不是<strong>工程复杂度</strong>。</p>
+ <p><strong>② 时间尺度怎么定，目前靠经验。</strong>1–5 / 10–30 / 50–200 Hz 这组数字是从现有系统里归纳的，不是推导出来的。换任务、换硬件都该重算。</p>
+ <p><strong>③ 「共享参数」和「共享状态」不是一回事。</strong>Fast-in-Slow 共享的是权重，H-JEPA 共享的是 latent 空间。两者解决的问题不同，别混着抄。</p>
+ <p><strong>④ 单基准的提升不能外推。</strong>Visual AntMaze 上的 18%→73% 很漂亮，但它是导航任务。操作任务的接触动力学会让分层的好处打折扣，这一点还没有被系统性验证。</p>
+
+ <p class="references">参考：<a href="https://neurips.cc/virtual/2025/loc/san-diego/poster/119931">Fast-in-Slow（NeurIPS 2025）</a> · <a href="https://huggingface.co/papers/2610.06805">H-JEPA（arXiv 2610.06805）</a> · <a href="https://neurips.cc/virtual/2026/loc/sydney/poster/156001">FASTER（NeurIPS 2026）</a></p>
+ <p class="references">相关笔记：<a href="./harnessvln.html">HarnessVLN：证据闭环</a> · <a href="./harness-engineering.html">Harness 工程</a> · <a href="./astra-g2-autonomous-navigation.html">Astra × G2 自主导航</a></p>
+
+<!-- navigation:start -->
+<nav class="note-nav" aria-label="笔记导航"><a href="../series/" data-library>返回笔记库</a><a href="./grasp-timeline.html"><small>相关阅读</small>一次完整抓取：从看到到夹住</a><a href="./train-5k.html"><small>相关阅读</small>把 VLA 装进 G2：一次 0/30 的排障</a></nav>
+<!-- navigation:end -->
+ </article></main>
+ <footer class="site-footer wrap"><span>WangN2 · 机器人技术笔记</span><a href="../index.html">返回主页</a></footer>
+ <script src="../assets/embodied/eb.js"></script>
+</body></html>
