@@ -37,7 +37,7 @@
 <p>但“加一层触觉”不是统一的工程动作。一个电阻薄膜、一块三轴磁阵列和一枚内置相机的弹性指尖，输出的数据、适合的任务与维护方式都有明显区别。选型应从<strong>需要观测什么、准备改变什么动作、能否承担长期集成成本</strong>三个问题出发。</p>
 <p class="callout"><strong>调研范围与证据等级。</strong>资料核对截至 <strong>2026 年 12 月 1 日</strong>，聚焦机器人手指、夹爪、手掌及接触操作。“主流”指具有代表性的商业路线与研究生态，不是市场份额排名。厂商规格、论文实验和本文工程建议分别说明；未进行这些设备的横向实测。所有原创图为中文示意，解析曲线不是产品测量结果。</p>
 <h2 id="conclusions">1. 先给出选型结论：不存在通吃所有任务的指尖</h2>
-<div class="table-scroll" tabindex="0" role="region" aria-label="任务选型速查表"><table><caption>按任务选择可观测量，再选择硬件</caption><thead><tr><th>主要任务</th><th>优先考虑的组合</th><th>真正需要验证的能力</th></tr></thead><tbody>
+<div class="table-scroll" tabindex="0" role="group" aria-label="任务选型速查表"><table><caption>按任务选择可观测量，再选择硬件</caption><thead><tr><th>主要任务</th><th>优先考虑的组合</th><th>真正需要验证的能力</th></tr></thead><tbody>
 <tr><td>确认接触、基本夹持</td><td>薄膜电阻／电容，结合电机电流或位置反馈</td><td>阈值稳定、过载保护、长期保持时的漂移</td></tr>
 <tr><td>易碎品、自适应防滑</td><td>法向与剪切阵列，或具滑移观测能力的光学触觉</td><td>滑移预警时间、夹持力上限、动态扰动下的掉落与损伤</td></tr>
 <tr><td>边缘定位、插接装配</td><td>高分辨率视触觉 + 腕部力／力矩 + 位姿反馈</td><td>接触位置、偏角、卡滞与退出策略</td></tr>
@@ -76,7 +76,7 @@
 <p>需要特别标明：BioTac 在本文中是经典研究参照，本次没有确认稳定供货；Digit 360 则有公开研究与软硬件资料，具体采购、版本和交付应单独核实。论文存在、官网展示和可持续量产是三个不同层级。</p>
 <h2 id="products">4. 代表产品与开源方案：各自解决什么问题</h2>
 <p>下面按路线归类，不给出跨型号的“综合分数”。表中“商业”表示有官方产品或采购入口，并不表示本文核实了现货、交期或批量一致性。</p>
-<div class="table-scroll" tabindex="0" role="region" aria-label="代表传感器方案对比"><table><caption>截至 2026-12-01 的代表性方案；具体输出以所购型号和 SDK 为准</caption><thead><tr><th>方案与状态</th><th>主要价值</th><th>应用与取舍</th></tr></thead><tbody>
+<div class="table-scroll" tabindex="0" role="group" aria-label="代表传感器方案对比"><table><caption>截至 2026-12-01 的代表性方案；具体输出以所购型号和 SDK 为准</caption><thead><tr><th>方案与状态</th><th>主要价值</th><th>应用与取舍</th></tr></thead><tbody>
 <tr><td><a href="https://www.gelsight.com/products/gelsightmini/">GelSight Mini</a><br>商业视触觉</td><td>局部纹理、接触形貌；有官方 SDK</td><td>适合接触几何与算法开发；应自行验证任务相关力精度及接触层寿命</td></tr>
 <tr><td><a href="https://www.gelsight.com/product/digit-tactile-sensor/">DIGIT</a><br>商业入口 + 公开设计</td><td>紧凑指尖与机器学习生态</td><td>适合多指操作研究；官方区分其与定量计量设备，不宜直接承诺绝对测量精度</td></tr>
 <tr><td><a href="https://www.tactip.org/en/">TacTip</a><br>研究生态 + 商业化入口</td><td>柔性指尖内部标记运动</td><td>适合轮廓跟踪、接触姿态；体积和空间分辨能力取决于具体版本</td></tr>
@@ -98,7 +98,7 @@
 </div>
 <h2 id="specifications">5. 参数怎么读：比“多少点、多少赫兹”更重要的口径</h2>
 <p>真正有意义的比较，应固定接触头、材料、加载方式、温度与接口配置。不同网页中的最好数字，不能拼成一颗不存在的“理想传感器”。以下实例说明为什么需要读条件。</p>
-<div class="table-scroll" tabindex="0" role="region" aria-label="公开规格口径示例"><table><caption>厂商公开数据示例，不是横向性能排名</caption><thead><tr><th>来源与公开数字</th><th>能说明什么</th><th>不能推出什么</th></tr></thead><tbody>
+<div class="table-scroll" tabindex="0" role="group" aria-label="公开规格口径示例"><table><caption>厂商公开数据示例，不是横向性能排名</caption><thead><tr><th>来源与公开数字</th><th>能说明什么</th><th>不能推出什么</th></tr></thead><tbody>
 <tr><td><a href="https://www.tekscan.com/products-solutions/force-sensors/a201">A201</a>：厚度 0.203 mm；响应 &lt;5 μs</td><td>器件形态，以及冲击载荷下的响应测试</td><td>整个机械手可以按 200 kHz 的有效带宽闭环</td></tr>
 <tr><td>同页：迟滞 &lt;4.5%FS；重复性 &lt;±2.5%</td><td>有明确的预处理和加载条件，适合制定复测方法</td><td>所有载荷、安装和温度下都达到相同误差</td></tr>
 <tr><td><a href="https://www.paxini.com/en/ax/gen4">PX6AX GEN4</a>：采样 1 MHz；最大输出 1000 Hz</td><td>厂家明确区分了内部采样与对外输出</td><td>一百万次独立的整模块力场更新，或 1 kHz 闭环带宽</td></tr>
@@ -112,7 +112,7 @@
 <figure><a href="../assets/tactile/architecture.png"><img src="../assets/tactile/architecture.png" width="1440" height="1030" loading="lazy" alt="触觉系统架构：触觉、视觉、关节与腕力同步进入接触状态估计，快速反馈调整夹持，高层策略负责动作阶段；执行结果反馈到估计与数据记录。"></a><figcaption>图 3 · 分层触觉操作架构。控制频率应依据端到端延迟和执行器能力确定，不能从传感器采样率直接指定。</figcaption></figure>
 <p>图像触觉与低维阵列的带宽差异很大。举例而言，未压缩的 640×480、RGB 三通道、30 帧/秒数据约为 27.6 MB/s；四个指尖约为 110.6 MB/s，还未计接口开销。若采用每指 16 个三轴单元、每轴 16 位、500 Hz 的示例阵列，原始载荷约为每指 48 kB/s。以上仅为算术预算，不是任何产品规格；压缩图像也会引入编码延迟和失真。</p>
 <p>应以采样／曝光时间做同步基准，记录传输到达时间与执行生效时间。对低频图像反复插值，不会产生真实的高频接触信息。对于高频振动信号，可以提取时间窗内的能量或频谱特征，再与图像对齐，但需保留窗长和对齐偏差。</p>
-<div class="table-scroll" tabindex="0" role="region" aria-label="触觉数据接口"><table><caption>建议的数据契约</caption><thead><tr><th>记录</th><th>必要字段</th></tr></thead><tbody><tr><td>原始观测</td><td>传感器序列号、皮肤编号、采样时间、坐标系、原始信号、温度、有效／饱和掩码</td></tr><tr><td>标定元数据</td><td>版本、安装预压、接触层材料与厚度、几何映射、背景／零点、参考测力设备</td></tr><tr><td>接触估计</td><td>接触位置、面积、法向／剪切力、滑移概率、不确定性与有效时间窗</td></tr><tr><td>行为记录</td><td>目标动作、执行状态、夹持力限值、异常事件、最终成功／损伤／掉落标签</td></tr></tbody></table></div>
+<div class="table-scroll" tabindex="0" role="group" aria-label="触觉数据接口"><table><caption>建议的数据契约</caption><thead><tr><th>记录</th><th>必要字段</th></tr></thead><tbody><tr><td>原始观测</td><td>传感器序列号、皮肤编号、采样时间、坐标系、原始信号、温度、有效／饱和掩码</td></tr><tr><td>标定元数据</td><td>版本、安装预压、接触层材料与厚度、几何映射、背景／零点、参考测力设备</td></tr><tr><td>接触估计</td><td>接触位置、面积、法向／剪切力、滑移概率、不确定性与有效时间窗</td></tr><tr><td>行为记录</td><td>目标动作、执行状态、夹持力限值、异常事件、最终成功／损伤／掉落标签</td></tr></tbody></table></div>
 <h2 id="grasp">7. 抓取与防滑：控制的是摩擦余量，不是越夹越紧</h2>
 <p>理想的库仑接触模型中，切向力大小应满足：</p>
 <span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi mathvariant="normal">∥</mi><msub><mi mathvariant="bold">F</mi><mi>t</mi></msub><mi mathvariant="normal">∥</mi><mo>≤</mo><mi>μ</mi><msub><mi>F</mi><mi>n</mi></msub></mrow><annotation encoding="application/x-tex"> \|\mathbf F_t\|\le\mu F_n </annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∥</span><span class="mord"><span class="mord mathbf">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">t</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">∥</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">μ</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>
@@ -142,7 +142,7 @@
 <h2 id="calibration">10. 标定与验收：让“感觉到了”变成可复测的结果</h2>
 <p>建议将测试分成器件、模块、任务三个层级。器件层看信号与力的映射；模块层加入壳体、线缆、预压和执行器干扰；任务层考察成功、损伤、时间与故障恢复。不要用器件台架精度直接代替机器人上的表现。</p>
 <figure><a href="../assets/tactile/validation.png"><img src="../assets/tactile/validation.png" width="1440" height="770" loading="lazy" alt="标定验收流程：多轴加载台架、装机干扰测试、跨物体闭环测试、换皮肤老化复测；每一阶段固定版本与记录原始信号。"></a><figcaption>图 5 · 建议的验收闭环。接触层更换、安装方式变化、驱动或模型升级后，都应触发相应层级的复测。</figcaption></figure>
-<div class="table-scroll" tabindex="0" role="region" aria-label="触觉验收矩阵"><table><caption>最小验收矩阵</caption><thead><tr><th>测试</th><th>方法与记录</th><th>主要失败模式</th></tr></thead><tbody>
+<div class="table-scroll" tabindex="0" role="group" aria-label="触觉验收矩阵"><table><caption>最小验收矩阵</caption><thead><tr><th>测试</th><th>方法与记录</th><th>主要失败模式</th></tr></thead><tbody>
 <tr><td>静态与多轴标定</td><td>用参考测力设备分级加载／卸载；覆盖接触位置、方向和压头尺寸</td><td>非线性、轴间耦合、边缘误差、迟滞</td></tr>
 <tr><td>保持与温度</td><td>恒载保持、温度变化、重复触碰；报告零点与灵敏度漂移</td><td>蠕变、温漂、错误自动归零</td></tr>
 <tr><td>动态响应</td><td>阶跃或可控振动，记录采样到执行的延迟分布与丢帧</td><td>机械低通、队列拥塞、时间错配</td></tr>

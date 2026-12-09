@@ -74,3 +74,5 @@
 .note-category .article-card{grid-template-columns:minmax(0,1fr);padding-right:64px;margin-top:16px}
 .note-category .article-card h4{font-size:25px;line-height:1.35;margin:0;letter-spacing:-.025em}
 @media(max-width:600px){.reading-paths{grid-template-columns:1fr}.reading-path{padding:20px}.note-category{margin-top:32px;padding-top:24px}.note-category .article-card{padding:24px;padding-right:42px}.note-category .article-card h4{font-size:22px}.category-nav{gap:8px}.category-nav a{padding:7px 11px}}
+/* 弱化文本里的行内代码：继承 --muted 会在 #eaf1f7 底上掉到 4.48:1，单独调深 */
+.article .lede code,.article .callout code,.article figcaption code,.article .references code{color:#42566a}

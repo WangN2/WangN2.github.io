@@ -37,7 +37,7 @@
 <p>本文沿着一次 Kernel 的生命周期回答这些问题：从主机提交，到线程调度、内存访问、结果同步，再到机器人碰撞检测中的数值可靠性。重点是建立能用于读代码、分析性能和排查故障的执行模型。</p>
 <p class="callout"><strong>资料与范围。</strong>文章基于用户提供的六页 GPU/Warp 研发笔记，并对照 NVIDIA CUDA 与 Warp 官方文档补充基础机制。案例数字为原稿记录，本次未重跑原项目或 GPU 基准。内部仓库、文件路径、任务号、设备号与提交标识已省略。下文以 NVIDIA CUDA 的普通 SIMT Kernel 为主，架构上限和具体接口应以实际 GPU、驱动与 Warp 版本为准。</p>
 <h2 id="terms">1. 先区分 GPU、CUDA、Kernel 和两种 Warp</h2>
-<div class="table-scroll" tabindex="0" role="region" aria-label="技术概念对照"><table><thead><tr><th>概念</th><th>在系统中扮演什么角色</th></tr></thead><tbody><tr><td>GPU</td><td>执行大量并行工作项的硬件，包含多个流式多处理器、缓存、显存与其他专用单元。</td></tr><tr><td>CUDA</td><td>NVIDIA GPU 的并行编程平台，提供执行模型、工具链和运行接口。</td></tr><tr><td>Kernel</td><td>设备计算的入口程序。一次启动指定逻辑工作规模，许多线程执行同一份程序、处理不同数据。</td></tr><tr><td>硬件 warp</td><td>NVIDIA SIMT 模型中由 32 个线程组成的执行组织单位。</td></tr><tr><td>NVIDIA Warp</td><td>从带类型的 Python 函数生成本机代码的编程框架，可面向 CPU 或 CUDA 设备。</td></tr></tbody></table></div>
+<div class="table-scroll" tabindex="0" role="group" aria-label="技术概念对照"><table><thead><tr><th>概念</th><th>在系统中扮演什么角色</th></tr></thead><tbody><tr><td>GPU</td><td>执行大量并行工作项的硬件，包含多个流式多处理器、缓存、显存与其他专用单元。</td></tr><tr><td>CUDA</td><td>NVIDIA GPU 的并行编程平台，提供执行模型、工具链和运行接口。</td></tr><tr><td>Kernel</td><td>设备计算的入口程序。一次启动指定逻辑工作规模，许多线程执行同一份程序、处理不同数据。</td></tr><tr><td>硬件 warp</td><td>NVIDIA SIMT 模型中由 32 个线程组成的执行组织单位。</td></tr><tr><td>NVIDIA Warp</td><td>从带类型的 Python 函数生成本机代码的编程框架，可面向 CPU 或 CUDA 设备。</td></tr></tbody></table></div>
 <p>大写的 <strong>Warp 框架</strong>和小写的 <strong>warp 线程组</strong>不是同一层概念。使用 Warp 编写程序，不代表用户只启动一个硬件 warp；不使用 Warp 框架，CUDA Kernel 仍然由硬件 warp 执行。</p>
 <p>CPU 通常擅长复杂控制流和低延迟的串行工作，GPU 则通过大量并发工作提高整体吞吐。这里并非互斥：CPU 也有 SIMD 与多核，GPU 也支持分支。真正的选型问题是：工作能否拆分、数据是否足够多、搬运成本能否摊薄，以及每个工作项是否存在很长的依赖链。</p>
 <h2 id="launch">2. 一次启动：代码生成、提交和执行是三个阶段</h2>
@@ -111,7 +111,7 @@ def query_batch(...):
 <figure><a href="../assets/gpu-kernel/measure.svg"><img src="../assets/gpu-kernel/measure.svg" width="1440" loading="lazy" alt="正确性验证与分层性能测量。"></a><figcaption>图 6 · 正确性验证与分层性能测量。 点击查看大图。</figcaption></figure>
 <p>原稿采用一个冻结样本加十二个微扰：沿三个轴分别施加 ±0.1 μm 与 ±10 μm，形成 13 组输入。用独立 CPU 参考距离对照两种 GPU 查询模式，分别检查结果有效性和任务净空条件。按原记录，样本得到有效查询，但仍因净空不足被拒绝。修复数值路径不能以放宽任务约束为代价。</p>
 <p>原记录还包含冻结规划回放通过；后续真机流程在到达目标阶段前因其他状态时效问题停止。因此能确认的是所记录的离线回归范围，不能将其写成现场整流程验收完成，也不能仅凭 CPU/GPU 一致就证明参考算法必然正确。</p>
-<div class="table-scroll" tabindex="0" role="region" aria-label="技术概念对照"><table><thead><tr><th>计时对象</th><th>怎么测</th><th>常见误判</th></tr></thead><tbody><tr><td>主机提交耗时</td><td>围绕启动调用使用主机时钟</td><td>将异步提交返回当成 GPU 完成</td></tr><tr><td>设备 Kernel 耗时</td><td>预热后，用同一 stream 的设备事件包围目标操作，读取前等待事件完成</td><td>混入编译、不同流依赖或其他工作</td></tr><tr><td>端到端耗时</td><td>覆盖输入准备、传输、计算、同步和结果消费</td><td>只优化 Kernel，却宣称整体同幅提速</td></tr><tr><td>冷启动耗时</td><td>单独记录初始化、编译、加载与首次求解</td><td>将首次运行等待当成每次查询成本</td></tr></tbody></table></div>
+<div class="table-scroll" tabindex="0" role="group" aria-label="技术概念对照"><table><thead><tr><th>计时对象</th><th>怎么测</th><th>常见误判</th></tr></thead><tbody><tr><td>主机提交耗时</td><td>围绕启动调用使用主机时钟</td><td>将异步提交返回当成 GPU 完成</td></tr><tr><td>设备 Kernel 耗时</td><td>预热后，用同一 stream 的设备事件包围目标操作，读取前等待事件完成</td><td>混入编译、不同流依赖或其他工作</td></tr><tr><td>端到端耗时</td><td>覆盖输入准备、传输、计算、同步和结果消费</td><td>只优化 Kernel，却宣称整体同幅提速</td></tr><tr><td>冷启动耗时</td><td>单独记录初始化、编译、加载与首次求解</td><td>将首次运行等待当成每次查询成本</td></tr></tbody></table></div>
 <p>可先用系统级时间线检查 CPU 空洞、传输、同步和 Kernel 间隙，再分析单个 Kernel 的带宽、分支、寄存器、占用与停顿。测试需要记录输入规模与分布；平均值之外保留中位数、尾延迟和最坏样本。对短 Kernel，重复测量有帮助，但重复批次仍应与实际业务负载区分。</p>
 <p>一个粗略下界可写为 t≥max(F/P, B/BW)，其中 F 为运算量，B 为相关存储层级上的传输量，P 与 BW 为该路径的可用计算吞吐和带宽。这是理想化瓶颈分析，不包含全部启动、依赖、分歧和同步成本，不能代替测量。</p>
 <h2 id="compilation">11. 公共函数改一行，为什么部署要重新等待</h2>
