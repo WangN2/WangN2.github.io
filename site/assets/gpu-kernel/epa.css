@@ -1,0 +1,12 @@
+#epa-lab{background:#eef4f8;padding:16px;border-radius:18px;font-size:15px;line-height:1.6}
+#epa-lab .ep-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+#epa-lab .ep-grid>div{background:white;border-radius:12px;padding:10px;min-width:0}
+#epa-lab svg{width:100%;display:block}
+#epa-scene{cursor:ew-resize;touch-action:none}
+#epa-lab .ep-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#epa-lab button{border:1px solid #afc8d8;color:#163c61;border-radius:9px;background:white;padding:8px 12px;font:inherit;cursor:pointer}
+#epa-lab button:disabled{opacity:.5;cursor:default}
+#epa-lab #epa-next{background:#155e83;color:white}
+#epa-x{width:100%;accent-color:#00796c;margin:12px 0 18px}
+#epa-read{margin:14px 0 6px;font-weight:600;font-variant-numeric:tabular-nums}
+@media(max-width:620px){#epa-lab .ep-grid{grid-template-columns:1fr}#epa-lab{padding:10px}#epa-lab button{padding:7px 9px}}
