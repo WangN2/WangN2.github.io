@@ -32,3 +32,27 @@
   $('progress-arm').addEventListener('input',draw);
   draw();
 })();
+
+// One damped step for two 100 mm links starting at (0, pi/2).
+(() => {
+  const control = document.getElementById('damping');
+  const report = document.getElementById('step-report');
+  function update() {
+    const lambda = Number(control.value);
+    const det = (20000 + lambda) * (10000 + lambda) - 10000 ** 2;
+    const a = -1000 * (10000 + 2 * lambda) / det;
+    const b = (-1000 - 10000 * a) / (10000 + lambda);
+    const x = 100 * (Math.cos(a) - Math.sin(a + b));
+    const y = 100 * (Math.sin(a) + Math.cos(a + b));
+    const pair = (x, y, digits = 3) => '(' + x.toFixed(digits) + ', ' + y.toFixed(digits) + ')';
+    report.textContent = [
+      'λ = ' + lambda + ' (mm/rad)²',
+      '关节增量 ' + pair(a, b, 6) + ' rad',
+      '线性预测 ' + pair(100 - 100 * (a + b), 100 + 100 * a) + ' mm',
+      '重新计算 ' + pair(x, y) + ' mm',
+      '剩余误差 ' + Math.hypot(x - 110, y - 90).toFixed(3) + ' mm'
+    ].join('\n');
+  }
+  control.addEventListener('input', update);
+  update();
+})();
