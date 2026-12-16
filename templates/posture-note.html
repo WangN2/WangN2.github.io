@@ -8,32 +8,32 @@
  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
  <meta property="og:type" content="article"><meta property="og:site_name" content="WangN2 · 机器人技术笔记"><meta property="og:locale" content="zh_CN">
  <meta property="og:title" content="位姿规划与计算原理 · WangN2">
- <meta property="og:description" content="从一条偏离导槽的机械臂轨迹出发，逐步计算坐标变换、雅可比和阻尼逆解，再看 G2 怎样协调双臂、绕开障碍、分配时间并确认到位。">
+ <meta property="og:description" content="以双臂机器人沿导槽送入端子为例，推导工具位姿到关节轨迹的计算过程，分析全身协调、路径约束与执行精度之间的关系。">
  <meta property="og:url" content="https://wangn2.github.io/notes/g2-posture.html">
  <meta property="og:image" content="https://wangn2.github.io/assets/og.png">
  <meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
  <meta property="og:image:alt" content="WangN2 机器人技术笔记：让机器人知识，动起来。旁边是 G2 人形机器人整机渲染">
  <meta name="twitter:card" content="summary_large_image">
  <meta name="twitter:title" content="位姿规划与计算原理 · WangN2">
- <meta name="twitter:description" content="从一条偏离导槽的机械臂轨迹出发，逐步计算坐标变换、雅可比和阻尼逆解，再看 G2 怎样协调双臂、绕开障碍、分配时间并确认到位。">
+ <meta name="twitter:description" content="以双臂机器人沿导槽送入端子为例，推导工具位姿到关节轨迹的计算过程，分析全身协调、路径约束与执行精度之间的关系。">
  <meta name="twitter:image" content="https://wangn2.github.io/assets/og.png">
  <meta property="article:published_time" content="2026-12-16"><meta property="article:modified_time" content="2026-12-16"><meta property="article:section" content="运动与控制">
- <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"位姿规划与计算原理","description":"从一条偏离导槽的机械臂轨迹出发，逐步计算坐标变换、雅可比和阻尼逆解，再看 G2 怎样协调双臂、绕开障碍、分配时间并确认到位。","url":"https://wangn2.github.io/notes/g2-posture.html","mainEntityOfPage":"https://wangn2.github.io/notes/g2-posture.html","inLanguage":"zh-CN","author":{"@type":"Person","name":"WangN2","url":"https://github.com/WangN2"},"publisher":{"@type":"Person","name":"WangN2"},"isPartOf":{"@type":"WebSite","name":"WangN2 · 机器人技术笔记","url":"https://wangn2.github.io/"},"about":["Posture","逆运动学","轨迹规划"],"datePublished":"2026-12-16","dateModified":"2026-12-16"}</script>
+ <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"位姿规划与计算原理","description":"以双臂机器人沿导槽送入端子为例，推导工具位姿到关节轨迹的计算过程，分析全身协调、路径约束与执行精度之间的关系。","url":"https://wangn2.github.io/notes/g2-posture.html","mainEntityOfPage":"https://wangn2.github.io/notes/g2-posture.html","inLanguage":"zh-CN","author":{"@type":"Person","name":"WangN2","url":"https://github.com/WangN2"},"publisher":{"@type":"Person","name":"WangN2"},"isPartOf":{"@type":"WebSite","name":"WangN2 · 机器人技术笔记","url":"https://wangn2.github.io/"},"about":["Posture","逆运动学","轨迹规划"],"datePublished":"2026-12-16","dateModified":"2026-12-16"}</script>
  <!--/meta-->
  <title>位姿规划与计算原理 · WangN2</title>
- <meta name="description" content="从一条偏离导槽的机械臂轨迹出发，逐步计算坐标变换、雅可比和阻尼逆解，再看 G2 怎样协调双臂、绕开障碍、分配时间并确认到位。">
+ <meta name="description" content="以双臂机器人沿导槽送入端子为例，推导工具位姿到关节轨迹的计算过程，分析全身协调、路径约束与执行精度之间的关系。">
  <link rel="stylesheet" href="../assets/site.css">
  <link rel="stylesheet" href="../assets/tactile/article.css">
 <link rel="stylesheet" href="../assets/reading.css">
 <link rel="stylesheet" href="../assets/katex/katex.min.css">
 <script defer src="../assets/reading.js"></script>
-<script defer src="../assets/posture.js?v=2"></script></head>
+<script defer src="../assets/posture.js?v=2"></script><link rel="stylesheet" href="../assets/posture.css"></head>
 <body><header class="site-header wrap"><a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W.</span><span>WangN2<span class="brand-sub">机器人技术笔记</span></span></a><nav aria-label="主导航"><a href="../index.html#lab">实验室</a><a href="../guide/">选型</a><a href="../series/">笔记</a></nav></header>
 <main class="wrap"><article class="article">
 <!-- breadcrumb:start -->
 <nav class="crumb" aria-label="当前位置"><a href="../series/" data-library>笔记库</a> › <a href="../series/?topic=%E5%85%B7%E8%BA%AB%E6%A8%A1%E5%9E%8B">具身模型</a></nav>
 <!-- breadcrumb:end -->
-<p class="eyebrow">NOTE 39 / 运动与控制 · 姿态规划</p><h1>位姿规划与计算原理</h1><p class="lede">从一条偏离导槽的机械臂轨迹出发，逐步计算坐标变换、雅可比和阻尼逆解，再看 G2 怎样协调双臂、绕开障碍、分配时间并确认到位。</p><div class="article-meta"><span><time datetime="2026-12-16">2026-12-16</time></span><span>约 18 分钟</span><span>运动与控制</span><a class="series-link" href="../series/">全系列 ›</a></div>{{ARTICLE_BODY}}
+<p class="eyebrow">NOTE 39 / 运动与控制 · 姿态规划</p><h1>位姿规划与计算原理</h1><p class="lede">以双臂机器人沿导槽送入端子为例，推导工具位姿到关节轨迹的计算过程，分析全身协调、路径约束与执行精度之间的关系。</p><div class="article-meta"><span><time datetime="2026-12-16">2026-12-16</time></span><span>约 18 分钟</span><span>运动与控制</span><a class="series-link" href="../series/">全系列 ›</a></div>{{ARTICLE_BODY}}
 <!-- navigation:start -->
 <nav class="note-nav" aria-label="笔记导航"><a href="../series/" data-library>返回笔记库</a><a href="./lingbot-vla2.html"><small>相关阅读</small>LingBot-VLA 2.0：从看懂指令到连续动作</a><a href="./vla-g2-deploy.html"><small>相关阅读</small>把大模型放在闭环外面</a></nav>
 <!-- navigation:end -->
