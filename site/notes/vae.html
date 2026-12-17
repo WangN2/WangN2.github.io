@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <!--meta-->
+ <link rel="canonical" href="https://wangn2.github.io/notes/vae.html">
+ <meta name="theme-color" content="#f7f9fc"><meta name="author" content="WangN2">
+ <link rel="icon" href="../assets/favicon.ico" sizes="32x32">
+ <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+ <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+ <meta property="og:type" content="article"><meta property="og:site_name" content="WangN2 · 机器人技术笔记"><meta property="og:locale" content="zh_CN">
+ <meta property="og:title" content="变分自编码器：原理、变体与应用 · WangN2">
+ <meta property="og:description" content="从「普通自编码器为什么不能生成」讲到 ELBO 的两项、重参数化、后验坍塌，以及它在扩散模型和机器人里的位置。">
+ <meta property="og:url" content="https://wangn2.github.io/notes/vae.html">
+ <meta property="og:image" content="https://wangn2.github.io/assets/og.png">
+ <meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+ <meta property="og:image:alt" content="WangN2 机器人技术笔记：让机器人知识，动起来。旁边是 G2 人形机器人整机渲染">
+ <meta name="twitter:card" content="summary_large_image">
+ <meta name="twitter:title" content="变分自编码器：原理、变体与应用 · WangN2">
+ <meta name="twitter:description" content="从「普通自编码器为什么不能生成」讲到 ELBO 的两项、重参数化、后验坍塌，以及它在扩散模型和机器人里的位置。">
+ <meta name="twitter:image" content="https://wangn2.github.io/assets/og.png">
+ <meta property="article:published_time" content="2026-12-17"><meta property="article:modified_time" content="2026-12-17"><meta property="article:section" content="模型">
+ <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"变分自编码器：原理、变体与应用","description":"从「普通自编码器为什么不能生成」讲到 ELBO 的两项、重参数化、后验坍塌，以及它在扩散模型和机器人里的位置。","url":"https://wangn2.github.io/notes/vae.html","mainEntityOfPage":"https://wangn2.github.io/notes/vae.html","inLanguage":"zh-CN","author":{"@type":"Person","name":"WangN2","url":"https://github.com/WangN2"},"publisher":{"@type":"Person","name":"WangN2"},"isPartOf":{"@type":"WebSite","name":"WangN2 · 机器人技术笔记","url":"https://wangn2.github.io/"},"about":["变分自编码器","生成模型","ELBO"],"datePublished":"2026-12-17","dateModified":"2026-12-17"}</script>
+ <!--/meta-->
+ <title>变分自编码器：原理、变体与应用 · WangN2</title>
+ <meta name="description" content="从「普通自编码器为什么不能生成」讲到 ELBO 的两项、重参数化、后验坍塌，以及它在扩散模型和机器人里的位置。">
+ <link rel="stylesheet" href="../assets/site.css">
+ <link rel="stylesheet" href="../assets/reading.css">
+ <link rel="stylesheet" href="../assets/vae/vae.css">
+<script defer src="../assets/reading.js"></script>
+</head>
+<body><header class="site-header wrap"><a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W.</span><span>WangN2<span class="brand-sub">机器人技术笔记</span></span></a><nav aria-label="主导航"><a href="../index.html#lab">实验室</a><a href="../guide/">选型</a><a href="../series/">笔记</a></nav></header>
+<main class="wrap"><article class="article">
+<!-- breadcrumb:start -->
+<nav class="crumb" aria-label="当前位置"><a href="../series/" data-library>笔记库</a> › <a href="../series/?topic=%E5%85%B7%E8%BA%AB%E6%A8%A1%E5%9E%8B">具身模型</a></nav>
+<!-- breadcrumb:end -->
+ <p class="eyebrow">NOTE 40 / 具身模型 · 生成模型</p>
+ <h1>变分自编码器：原理、变体与应用</h1>
+ <p class="lede">普通自编码器只学压缩，学不会生成。VAE 加了一个约束——让编码出的分布靠近标准正态——潜空间才变得可以采样。</p>
+  <div class="article-meta"><span><time datetime="2026-12-17">2026-12-17</time></span><span>约 7 分钟</span><span>模型</span><a class="series-link" href="../series/">全系列 ›</a></div>
+
+ <p>一句话：<strong>VAE 学的是一个生成模型 p(x)</strong>。它把复杂的数据分布写成「先抽一个简单的 z，再解码成 x」。和普通自编码器最大的区别：<strong>普通 AE 编码出一个点，VAE 编码出一个分布。</strong></p>
+
+  <nav class="toc" aria-labelledby="toc-title">
+   <p class="toc-title" id="toc-title">本文目录</p>
+   <ol>
+   <li><a href="#why">1. 普通自编码器缺了什么</a></li>
+   <li><a href="#gen">2. 生成模型：先采样 z，再解码</a></li>
+   <li><a href="#elbo">3. 积分算不出，于是引入 q</a></li>
+   <li><a href="#two">4. 两项损失在争什么</a></li>
+   <li><a href="#reparam">5. 重参数化：把随机性挪到网络外面</a></li>
+   <li><a href="#arch">6. 网络结构</a></li>
+   <li><a href="#demo">7. 潜空间里走一走</a></li>
+   <li><a href="#pitfalls">8. 两个常见坑：后验坍塌与模糊</a></li>
+   <li><a href="#variants">9. 变体谱系</a></li>
+   <li><a href="#use">10. 应用</a></li>
+   <li><a href="#limits">11. 什么时候用、什么时候不用</a></li>
+   </ol>
+  </nav>
+ <h2 id="why">1. 普通自编码器缺了什么</h2>
+ <p>普通 AE 的结构很直白：</p>
+<pre>x → encoder → z → decoder → x̂
+loss = ‖x − x̂‖²</pre>
+ <p>它把数据压成一个点，确实能压缩——但<strong>不能拿来生成</strong>。原因有两个：</p>
+ <p>一是潜空间里大量位置<strong>没有意义</strong>，随便采一个 z 解出来是一团噪声。二是损失函数只要求「重构得准」，<strong>从没要求「潜空间连续、可采样」</strong>。模型完全可以把数据点散落在潜空间的任意位置，彼此之间留满空洞。</p>
+ <p>VAE 就是加了一个约束：让编码出的分布靠近标准正态。这样潜空间被铺满，任何一个 z 都能解出有意义的东西。</p>
+
+ <h2 id="gen">2. 生成模型：先采样 z，再解码</h2>
+ <p>VAE 的生成过程写成：</p>
+ <div class="formula">z ~ p(z) = N(0, I)        # 先验，固定不动
+x ~ p_θ(x | z)             # 解码器（神经网络）</div>
+ <p>要生成新数据，就得最大化这个解码器给出的对数似然：</p>
+ <div class="formula">log p_θ(x) = log ∫ p_θ(x, z) dz</div>
+ <p><strong>这个积分算不出来。</strong>z 是高维连续变量，p_θ(x|z) 又是复杂神经网络，没有解析解。这就是 VAE 要面对的核心困难。</p>
+
+ <h2 id="elbo">3. 积分算不出，于是引入 q</h2>
+ <p>办法是引入一个编码器 q_φ(z|x)，让它去逼近真实后验 p_θ(z|x)。「变分」二字就来自这里：<strong>用一个可优化的分布，去逼近一个算不出来的后验。</strong></p>
+ <p>把积分乘除一个 q，再用 Jensen 不等式（log 是凹函数）：</p>
+ <div class="formula">log ∫ p_θ(x,z) dz
+= log ∫ q_φ(z|x) · [p_θ(x,z) / q_φ(z|x)] dz
+≥ ∫ q_φ(z|x) · log[p_θ(x,z) / q_φ(z|x)] dz</div>
+ <p>展开第二项：</p>
+ <div class="formula">ELBO = E_q[ log p_θ(x|z) ] − KL( q_φ(z|x) ‖ p(z) )</div>
+ <p>并且总有：</p>
+ <div class="formula">log p_θ(x) = ELBO + KL( q_φ(z|x) ‖ p_θ(z|x) )  ≥  ELBO</div>
+ <p><strong>最大化 ELBO，等价于同时提高似然、让近似后验逼近真实后验。</strong>后面那个 KL 是「变分间隙」，我们算不出来，但知道它非负——所以 ELBO 永远是似然的下界。</p>
+
+ <h2 id="two">4. 两项损失在争什么</h2>
+ <p>训练时最小化 −ELBO：</p>
+ <div class="formula">L = −ELBO = 重构误差 + KL 正则项</div>
+ <p><strong>第一项，重构。</strong>从 q 采样 z，解码回 x̂，要跟原数据一致。数据是二值或 [0,1] 像素就用伯努利似然（BCE），是连续值就用高斯似然（MSE）。</p>
+ <p><strong>第二项，KL。</strong>让编码出的分布靠近 N(0,I)。编码器输出 μ 和 σ（通常输出 log σ²，保证数值稳定），有闭式解：</p>
+ <div class="formula">KL = ½ Σ_j ( μ_j² + σ_j² − log σ_j² − 1 )</div>
+ <p>这两项在互相拉扯：</p>
+ <table class="coordinates compare"><thead><tr><th>项</th><th>想让什么发生</th></tr></thead><tbody>
+  <tr><td>重构</td><td>z 尽量多带信息，否则解不回来</td></tr>
+  <tr><td>KL</td><td>z 尽量靠近标准正态，否则没法采样</td></tr>
+ </tbody></table>
+ <p>最终的平衡点就是 VAE 学到的表示。<strong>KL 不是额外噪音，而是让潜空间可用的必要代价。</strong></p>
+
+ <h2 id="reparam">5. 重参数化：把随机性挪到网络外面</h2>
+ <p>训练要反传，但「从分布里采样」这个操作不可导。VAE 的解法是：</p>
+ <div class="formula">z = μ + σ ⊙ ε ,   ε ~ N(0, I)</div>
+ <p>确定性部分 μ、σ 直接参与反向传播，随机性只来自常数 ε。这就是 2013 年那篇论文的核心技巧（<a href="https://arxiv.org/abs/1312.6114">Kingma &amp; Welling, Auto-Encoding Variational Bayes</a>）。</p>
+ <p>采样时更简单：<strong>不需要 encoder</strong>，直接从 N(0,I) 抽 z 再解码。</p>
+
+ <h2 id="arch">6. 网络结构</h2>
+ <figure><img src="../assets/vae/fig1_vae.png" width="1366" height="567" loading="lazy" alt="VAE 结构：编码器输出 μ 和 log σ²，重参数化采样得 z，解码器输出 x̂；下方是两个损失项"><figcaption>图 1｜一条结构，两个损失。训练时走整条线；采样时不需要 encoder。</figcaption></figure>
+ <p>训练时走上面那整条线；采样时只走右半边。整个结构里没有任何花活，<strong>难点全在那两项损失怎么平衡</strong>。</p>
+
+ <h2 id="demo">7. 潜空间里走一走</h2>
+ <p>下面这个演示是一个<strong>二维玩具 VAE</strong>：数据是 8 个高斯团排成一个环，潜空间 2 维，训练 4000 步。左边是潜空间，蓝点是训练样本编码后的后验均值；右边是数据空间。拖一下，看看解码出来的点怎么动。</p>
+
+ <section class="vae-lab" aria-labelledby="vae-title" data-ready="false">
+  <h3 id="vae-title">潜空间与数据空间</h3>
+  <p class="vae-hint">左：潜空间 z，蓝点是后验均值，椭圆是标准正态的 1σ 范围。右：数据空间。拖 z₁/z₂ 或点「随机采样」，看解码出的橙点。</p>
+  <canvas data-canvas role="img" aria-label="左侧潜空间与右侧数据空间的对应：左侧蓝点为编码后的样本，椭圆为中心先验的一倍标准差范围，当前位置用蓝点标出；右侧灰点为训练数据，橙点为当前位置解码出的点"></canvas>
+  <div class="vae-ctrl">
+   <label>z₁ <input type="range" data-in="z1" min="-3" max="3" step="0.05" value="0"><output data-out="z1">0.00</output></label>
+   <label>z₂ <input type="range" data-in="z2" min="-3" max="3" step="0.05" value="0"><output data-out="z2">0.00</output></label>
+   <label>插值 t <input type="range" data-in="t" min="0" max="1" step="0.02" value="0.5"><output data-out="t">0.50</output></label>
+  </div>
+  <div class="vae-btns">
+   <button type="button" data-btn="sample">随机采样 z ~ N(0,1)</button>
+   <button type="button" data-btn="reset">回到原点</button>
+   <button type="button" data-btn="interp">在两个样本间插值</button>
+  </div>
+  <p class="vae-readout">z = <b data-z></b> → x̂ = <b data-x></b></p>
+  <p class="vae-status" data-status role="status">—</p>
+ </section>
+
+ <p>几个值得注意的现象：</p>
+ <p>① 拖动时解码出的橙点<strong>连续移动</strong>。这正是普通 AE 做不到的：潜空间里没有「空洞」，任何一点都能解出数据空间里某个合理的位置（虽然可能落在两个团之间）。</p>
+ <p>② 点「插值」：两端取两个编码点，在潜空间里走直线，右边画出解码轨迹。两个团之间的路径会「折」回数据上，而不是穿过空白——这是 KL 项在起作用。</p>
+ <p>③ 点「随机采样」：从 N(0,I) 抽的 z 解码出来仍然落在数据环上，说明先验和学到的分布大致对齐了。</p>
+
+ <h2 id="pitfalls">8. 两个常见坑：后验坍塌与模糊</h2>
+ <h3 id="collapse">后验坍塌</h3>
+ <p>如果解码器太强（比如自回归模型），它可以完全忽略 z，只用前面的输入就重构得很好。结果是 q(z|x) 塌回先验，<strong>潜变量变成没用的信息</strong>。</p>
+ <p>缓解手段：<strong>KL 退火</strong>（一开始 β=0，慢慢加到 1）、<strong>free bits</strong>（每维 KL 低于阈值时不惩罚）、<strong>减弱解码器</strong>，或者重新设计结构。</p>
+ <p>顺带说一个反直觉的结论：<a href="https://arxiv.org/abs/1911.02469">Lucas 等人（NeurIPS 2019）</a>在<em>线性</em> VAE 里证明了，后验坍塌来自似然的鞍点结构，而不是 ELBO 这个目标本身有问题。所以简单地把 ELBO 目标改掉未必有用。</p>
+
+ <h3 id="blur">为什么生成模糊</h3>
+ <p>VAE 生成常常比 GAN、扩散模糊，原因是高斯似然 + MSE 倾向于在多个可能值之间<strong>取平均</strong>。这也是后来一系列改进的起点。</p>
+
+ <h2 id="variants">9. 变体谱系</h2>
+ <table class="coordinates compare"><thead><tr><th>变体</th><th>变化</th><th>解决什么</th></tr></thead><tbody>
+  <tr><td>β-VAE（<a href="https://openreview.net/forum?id=Sy2fzU9gl">Higgins 2017</a>）</td><td>给 KL 乘 β &gt; 1</td><td>追求解耦表示，代价是更模糊</td></tr>
+  <tr><td>VQ-VAE（<a href="https://arxiv.org/abs/1711.00937">van den Oord 2017</a>）</td><td>潜变量离散化为码本</td><td>避免后验坍塌、生成更清晰、能接自回归模型</td></tr>
+  <tr><td>NVAE（<a href="https://arxiv.org/abs/2007.03898">Vahdat &amp; Kautz 2020</a>）</td><td>层次化潜变量</td><td>生成质量追上 GAN</td></tr>
+  <tr><td>CVAE</td><td>条件于标签/文本</td><td>可控生成</td></tr>
+  <tr><td>扩散模型（<a href="https://arxiv.org/abs/2006.11239">Ho 2020</a>）</td><td>固定编码器 + 多层潜变量</td><td>本质上是极深层次 VAE</td></tr>
+ </tbody></table>
+ <p>扩散和 VAE 的关系值得单独说：<strong>扩散可以看成一种层级 VAE</strong>，编码过程固定为加噪，变分下界变成每步去噪的回归。所以 VAE 的思想从 2013 年一直延续到今天的理论主干。</p>
+
+ <h2 id="use">10. 应用</h2>
+ <table class="coordinates compare"><thead><tr><th>领域</th><th>用法</th></tr></thead><tbody>
+  <tr><td>潜空间生成</td><td>Stable Diffusion 的第一级就是 VAE：图片先压到 8× 下采样的潜空间（<a href="https://arxiv.org/abs/2112.10752">LDM</a>），扩散在潜空间里做。注意这个 VAE 用了感知损失 + GAN 损失，不是纯 ELBO。</td></tr>
+  <tr><td>表示学习</td><td>β-VAE 式的解耦表示，用于下游分类和强化学习</td></tr>
+  <tr><td>异常检测</td><td>正常数据 ELBO 高、重构好；异常样本重构差或似然低，直接当分数</td></tr>
+  <tr><td>分子生成</td><td>JT-VAE 用变分自编码器生成分子图；分子生成里 KL 退火是标配</td></tr>
+  <tr><td>语音</td><td>VQ-VAE 把音频离散成码本，接自回归模型做 TTS</td></tr>
+  <tr><td>推荐</td><td>Mult-VAE（<a href="https://arxiv.org/abs/1802.05814">Liang 2018</a>）做协同过滤</td></tr>
+  <tr><td>缺失数据/插补</td><td>z 作为低维表示，在潜空间里补全后解码</td></tr>
+  <tr><td>视频与动力学</td><td>VRNN、世界模型里的潜变量都是 VAE 结构</td></tr>
+ </tbody></table>
+ <p><strong>在机器人领域，VAE 更多是组件而不是最终生成器：</strong></p>
+ <p>· <strong>动作分块压缩</strong>：把一段动作压成 latent action；<br>· <strong>潜空间世界模型</strong>：Dreamer 的 RSSM（<a href="https://arxiv.org/abs/2301.04104">DreamerV3</a>）结构上就是带循环的变分自编码器；<br>· <strong>视觉表示</strong>：作为 VLA 的视觉编码器，或扩散策略里的状态 tokenizer；<br>· <strong>异常检测</strong>：用重构误差监控传感器数据。</p>
+
+ <h2 id="limits">11. 什么时候用、什么时候不用</h2>
+ <p><strong>适用：</strong>需要连续、可采样的潜空间；需要概率表示（不确定性、异常分数）；作为 pipeline 的压缩/分词组件；数据有噪声或缺失、希望做概率插补。</p>
+ <p><strong>不适用：</strong>只需要压缩或去重，PCA 或普通 AE 更简单；需要最尖锐的生成质量，用扩散或 GAN；数据量极小、后验很难学好时，VAE 的近似会偏。</p>
+ <p class="callout"><strong>一句话总结。</strong>VAE 把生成写成「采样潜变量再解码」，再用变分下界把不能解的积分变成能反传的损失。它的价值不在于生成本身有多逼真，而在于给了一个<strong>连续、可采样、可插值</strong>的潜空间——这两点让它在今天仍是扩散模型和潜空间策略的基础组件。</p>
+ <p class="references">参考：<a href="https://arxiv.org/abs/1312.6114">Kingma &amp; Welling 2013</a> · <a href="https://openreview.net/forum?id=Sy2fzU9gl">β-VAE (Higgins 2017)</a> · <a href="https://arxiv.org/abs/1711.00937">VQ-VAE 2017</a> · <a href="https://arxiv.org/abs/2007.03898">NVAE 2020</a> · <a href="https://arxiv.org/abs/1911.02469">Lucas et al. 2019</a> · <a href="https://arxiv.org/abs/2006.11239">DDPM 2020</a></p>
+<!-- navigation:start -->
+<nav class="note-nav" aria-label="笔记导航"><a href="../series/" data-library>返回笔记库</a><a href="./lingbot-vla2.html"><small>相关阅读</small>LingBot-VLA 2.0：从看懂指令到连续动作</a><a href="./vla-g2-deploy.html"><small>相关阅读</small>把大模型放在闭环外面</a></nav>
+<!-- navigation:end -->
+</article></main>
+ <footer class="site-footer wrap"><span>WangN2 · 机器人技术笔记</span><a href="../index.html">返回主页</a></footer>
+<script src="../assets/vae/vae-model.js"></script>
+<script src="../assets/vae/vae-demo.js"></script>
+</body></html>

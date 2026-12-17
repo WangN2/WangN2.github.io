@@ -1,0 +1,16 @@
+.vae-lab{margin:34px 0 42px;padding:22px 22px 18px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 12px #19334d08}
+.vae-lab h3{font-size:19px;margin:0 0 6px}
+.vae-lab .vae-hint{font-size:13px;line-height:1.75;color:var(--muted);margin:0 0 16px;max-width:700px}
+.vae-lab canvas{display:block;width:680px;height:340px;max-width:100%;border:1px solid #e2eaf2;border-radius:10px;background:#fbfdff}
+.vae-ctrl{display:flex;flex-wrap:wrap;gap:10px 22px;margin:14px 0 0;align-items:flex-end}
+.vae-ctrl label{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--muted)}
+.vae-ctrl input[type=range]{width:170px;accent-color:var(--blue)}
+.vae-ctrl output{font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+.vae-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.vae-btns button{font:inherit;font-size:13px;background:#edf5f7;border:1px solid #bcd1da;border-radius:7px;padding:6px 12px;cursor:pointer;color:#19334d}
+.vae-btns button:hover{background:#e2eff2}
+.vae-readout{font-size:13px;color:var(--muted);margin:12px 0 0;font-variant-numeric:tabular-nums}
+.vae-readout b{color:var(--ink)}
+.vae-lab .vae-status{font-size:12.5px;line-height:1.7;color:var(--muted);margin:12px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.article .formula{white-space:pre-wrap}
+@media(max-width:680px){.vae-lab canvas{width:100%!important;height:auto!important}}
