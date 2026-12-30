@@ -1,7 +1,7 @@
 {
   "featured": [
     "kinematics",
-    "lingbot-vla-forward",
+    "robot-vision",
     "g2-multi-agent"
   ],
   "categories": {
@@ -487,6 +487,18 @@
       "category": "models",
       "topics": [
         "具身模型"
+      ]
+    },
+    {
+      "slug": "robot-vision",
+      "title": "DINOv3 与 MobileNetV3，通用机器人如何从全局搜索走到近景操作",
+      "summary": "第一帧没有框，机器人从哪里找？拆解两种视觉编码器，动手比较裁剪、双目与腕部靠近，再设计跨任务实验。",
+      "date": "2026-12-30",
+      "minutes": 10,
+      "category": "models",
+      "topics": [
+        "具身模型",
+        "感知与定位"
       ]
     }
   ]

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <!--meta-->
+ <link rel="canonical" href="https://wangn2.github.io/notes/robot-vision.html">
+ <meta name="theme-color" content="#f7f9fc"><meta name="author" content="WangN2">
+ <link rel="icon" href="../assets/favicon.ico" sizes="32x32">
+ <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+ <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+ <meta property="og:type" content="article"><meta property="og:site_name" content="WangN2 · 机器人技术笔记"><meta property="og:locale" content="zh_CN">
+ <meta property="og:title" content="DINOv3 与 MobileNetV3，通用机器人如何从全局搜索走到近景操作 · WangN2">
+ <meta property="og:description" content="第一帧没有框，机器人从哪里找？拆解两种视觉编码器，动手比较裁剪、双目与腕部靠近，再设计跨任务实验。">
+ <meta property="og:url" content="https://wangn2.github.io/notes/robot-vision.html">
+ <meta property="og:image" content="https://wangn2.github.io/assets/og.png">
+ <meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+ <meta property="og:image:alt" content="WangN2 机器人技术笔记：让机器人知识，动起来。旁边是 G2 人形机器人整机渲染">
+ <meta name="twitter:card" content="summary_large_image">
+ <meta name="twitter:title" content="DINOv3 与 MobileNetV3，通用机器人如何从全局搜索走到近景操作 · WangN2">
+ <meta name="twitter:description" content="第一帧没有框，机器人从哪里找？拆解两种视觉编码器，动手比较裁剪、双目与腕部靠近，再设计跨任务实验。">
+ <meta name="twitter:image" content="https://wangn2.github.io/assets/og.png">
+ <meta property="article:published_time" content="2026-12-30"><meta property="article:modified_time" content="2026-12-30"><meta property="article:section" content="模型">
+ <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"DINOv3 与 MobileNetV3，通用机器人如何从全局搜索走到近景操作","description":"第一帧没有框，机器人从哪里找？拆解两种视觉编码器，动手比较裁剪、双目与腕部靠近，再设计跨任务实验。","url":"https://wangn2.github.io/notes/robot-vision.html","mainEntityOfPage":"https://wangn2.github.io/notes/robot-vision.html","inLanguage":"zh-CN","author":{"@type":"Person","name":"WangN2","url":"https://github.com/WangN2"},"publisher":{"@type":"Person","name":"WangN2"},"isPartOf":{"@type":"WebSite","name":"WangN2 · 机器人技术笔记","url":"https://wangn2.github.io/"},"about":["DINOv3","MobileNetV3","机器人视觉"],"datePublished":"2026-12-30","dateModified":"2026-12-30"}</script>
+ <!--/meta-->
+ <title>DINOv3 与 MobileNetV3，通用机器人如何从全局搜索走到近景操作 · WangN2</title>
+ <meta name="description" content="第一帧没有框，机器人从哪里找？拆解两种视觉编码器，动手比较裁剪、双目与腕部靠近，再设计跨任务实验。">
+ <link rel="stylesheet" href="../assets/site.css">
+ <link rel="stylesheet" href="../assets/reading.css">
+ <link rel="stylesheet" href="../assets/robot-vision.css">
+<script defer src="../assets/reading.js"></script>
+</head>
+<body><header class="site-header wrap"><a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W.</span><span>WangN2<span class="brand-sub">机器人技术笔记</span></span></a><nav aria-label="主导航"><a href="../index.html#lab">实验室</a><a href="../guide/">选型</a><a href="../series/">笔记</a></nav></header>
+<main class="wrap"><article class="article">
+<!-- breadcrumb:start -->
+<nav class="crumb" aria-label="当前位置"><a href="../series/" data-library>笔记库</a> › <a href="../series/?topic=%E5%85%B7%E8%BA%AB%E6%A8%A1%E5%9E%8B">具身模型</a></nav>
+<!-- breadcrumb:end -->
+ <p class="eyebrow">NOTE 41 / 具身模型 · 感知与定位</p>
+ <h1>DINOv3 与 MobileNetV3，通用机器人如何从全局搜索走到近景操作</h1>
+<p class="lede">第一帧没有框，机器人从哪里找？拆解两种视觉编码器，动手比较裁剪、双目与腕部靠近，再设计跨任务实验。</p>
+  <div class="article-meta"><span><time datetime="2026-12-30">2026-12-30</time></span><span>约 10 分钟</span><span>模型</span><a class="series-link" href="../series/">全系列 ›</a></div>
+<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">本文目录</p><ol>
+<li><a href="#question">1. 第一帧从哪里找起</a></li>
+<li><a href="#mobile">2. MobileNetV3 怎样把卷积做轻</a></li>
+<li><a href="#dino">3. DINOv3 如何同时学到整体和局部</a></li>
+<li><a href="#compare">4. 把具体的权重放到同一张表上</a></li>
+<li><a href="#search">5. 没有框，如何得到第一块裁剪区域</a></li>
+<li><a href="#pixels">6. 双目、裁剪和腕部靠近，各自增加了什么</a></li>
+<li><a href="#policy">7. 通用操作需要保留什么</a></li>
+<li><a href="#test">8. 怎样做一场能推翻首选方案的实验</a></li></ol></nav>
+<h2 id="question">1. 第一帧从哪里找起</h2>
+<p>机械臂刚完成上一道工序。台面上有两只相同的料盘，一只半空，另一只被线束遮住一角。指令是“取靠近蓝盒子的那只盘里最左边的红色端子”。这时候，让视觉模型先把料盘裁出来，恰好跳过了最难的一步。<strong>谁找出两只盘，谁决定选哪只，谁在手伸过去以后还记得刚才选的是哪一个？</strong></p>
+<p>我最初把问题写成了“小目标检测”，于是先想到了 MobileNetV3。这个出发点把任务范围压得太窄。下一条指令可能是“把线沿卡扣压进去”，再下一条是“把杯子放到托盘的空位上”。如果每次都要先写一个新物体的裁剪器，视觉系统很难随任务扩展。</p>
+<div class="rv-flow"><div><strong>① 看全局</strong>头部保留整张图。找出多个候选及其与蓝盒子的关系。</div><div><strong>② 看空间</strong>左右目确认深度和方向。为每个候选记录位置、身份与不确定性。</div><div><strong>③ 看接触</strong>用腕部近景复核目标和夹爪相对位置。看丢了就回到全局搜索。</div></div>
+<p>这三步让我们可以分别讨论“找得到”“分得清”和“够得准”。DINOv3 与 MobileNetV3 都可以提取图像特征。把特征变成指令所指的对象、三维坐标和动作，还需要其他组件。先拆开两种方法，才能看清比较的对象。</p>
+<h2 id="mobile">2. MobileNetV3 怎样把卷积做轻</h2>
+<p>2019 年的 <a href="https://arxiv.org/abs/1905.02244">Searching for MobileNetV3</a> 研究的是移动端如何在实测延迟约束下分配计算。作者把考虑硬件延迟的架构搜索、逐层调整通道数的 NetAdapt 和人工结构优化结合起来，给出了 Small 与 Large 两套配置。换一块芯片，原来的延迟排名也可能改变。</p>
+<strong>先把空间和通道拆开。</strong>假设特征图有 32 个输入通道，要输出 64 个通道。普通 3×3 卷积在每个输出位置要做 3×3×32×64 = 18,432 次乘加。深度可分离卷积先在每个通道内独立看 3×3 邻域，再用 1×1 卷积混合通道，合计 288 + 2,048 = 2,336 次。这个简化算例省了约 87% 的乘加，实际加速还取决于访存和算子实现。
+<strong>再给特征留出表达空间。</strong>典型倒残差块先用 1×1 卷积扩展通道，在扩展空间做逐通道卷积，最后线性投影回较窄的输出。步长为 1 且形状相同时可以走残差连接。部分块加入 SE，通过全局汇总给各通道分配权重。部分层用 h-swish，即 x × ReLU6(x + 3) / 6，降低实现非线性激活的成本。
+<p>拿它来做机器人视觉，可以取不同步长的中间特征，把保留边缘的浅层与包含上下文的深层融合，再预测指尖和接触点热图。如果只保留分类器前的全局向量，精细位置就很难恢复。</p>
+<strong>为什么还提这套老架构？</strong>它适合作为一个成本明确、容易复现的历史参照。若目标是选今天的端侧架构，应加入 2024 年的 <a href="https://arxiv.org/abs/2404.10518">MobileNetV4</a>。它通过通用倒瓶颈块统一多种卷积组合，混合版本还引入 Mobile MQA。只有当时延、能耗或现有部署工具链确实构成约束，才值得投入一条专用轻量分支。
+<h2 id="dino">3. DINOv3 如何同时学到整体和局部</h2>
+<a href="https://arxiv.org/abs/2508.10104">DINOv3</a> 是 2025 年发布的自监督视觉模型家族。它描述了怎样从大规模图像中学习可迁移的特征，官方既提供 Vision Transformer，也提供 ConvNeXt 权重。因此把这场比较概括成“卷积对 Transformer”，会漏掉预训练方法和数据的作用。
+<strong>一张图可以给出两种答案。</strong>以 ViT-S/16 为例，384×384 图像划成 24×24 个图像块，每块映射成一个向量。经过自注意力，每个位置可以结合其他位置的信息。分类标记适合概括整张图，576 个图像块向量可以排回空间网格，用于找形状、边界或对应区域。576 只统计图像块，不包括额外标记。
+<strong>监督信号从哪里来？</strong>在自监督预训练中，教师和学生看到同一图像的不同视图。教师参数通过学生参数的指数滑动平均更新。图像级目标要求学生从局部视图中学到整体语义，掩码图像块目标要求学生依据上下文预测被遮住位置的教师表征。要学的是特征分布，不必为每个图像块手工命名。
+<strong>为什么需要 Gram anchoring？</strong>论文观察到，长时间训练可能继续改善全图表征，同时破坏局部特征的一致性。把每个位置归一化后的向量排成矩阵 F，矩阵 FFᵀ 中的第 i、j 项就描述了两个位置有多相似。训练时让这张相似关系表接近参考教师的关系表，能约束局部结构在后期训练中的漂移。详见<a href="https://arxiv.org/html/2508.10104v1">论文的 Gram anchoring 实验</a>。
+<p>想象给定一张夹爪指尖的参考小图，拿它的特征与当前画面每个位置比较，可以画出一张候选热图。左右指尖长得相似，热图很可能亮两处。这解释了密集特征的价值，也解释了为什么还需要几何、时间和任务信息。DINOv3 自身没有学会把“左边第二个”解析成一个唯一坐标。</p>
+<h2 id="compare">4. 把具体的权重放到同一张表上</h2>
+<table><thead><tr><th>决策维度</th><th>MobileNetV3 Small</th><th>DINOv3 ViT-S/16</th></tr></thead><tbody>
+<tr><td>公开参照</td><td><a href="https://docs.pytorch.org/vision/main/models/generated/torchvision.models.mobilenet_v3_small.html">Torchvision 分类版</a>约 254 万参数</td><td><a href="https://github.com/facebookresearch/dinov3">官方蒸馏版</a>约 2100 万参数</td></tr>
+<tr><td>先验从哪里来</td><td>此处选 ImageNet 监督分类权重</td><td>大规模自监督教师蒸馏</td></tr>
+<tr><td>交给下游的特征</td><td>不同步长的卷积特征图</td><td>全图向量与空间图像块向量</td></tr>
+<tr><td>第一轮怎么接</td><td>多层融合后接关键点头</td><td>冻结编码器，接候选匹配头与局部解码器</td></tr>
+<tr><td>容易踩的坑</td><td>过早降采样丢掉细边缘</td><td>全图高分辨率注意力开销、相似实例混淆</td></tr>
+</tbody></table>
+<p>两列的训练数据和参数统计边界都不同。上表比较的是可直接拿到的工程起点。要把性能差异归因到网络结构，仍需控制数据、训练目标和预算。参数量无法直接换算成机器人端帧率。</p>
+<h2 id="search">5. 没有框，如何得到第一块裁剪区域</h2>
+<strong>有指令，没有位置。</strong>保留一条看整幅画面的路径。可以用<a href="https://arxiv.org/abs/2303.05499">开放词汇定位模型 Grounding DINO</a> 根据名词提出多个候选框，再用完整画面判断“靠近蓝盒子”这样的关系。Grounding DINO 是独立的文本条件检测器，名字相似，不能用 DINOv3 的图像编码接口替代。若两只盘分属不同深度，图像中挨得近也可能物理上相距很远，应在三维空间复核关系。
+<strong>有示例，没有可靠名称。</strong>给一个参考视图，取目标掩码内的 DINOv3 特征作查询，与全图的密集特征计算余弦相似度。保留多个局部峰，按邻域一致性形成候选。用第二视角和轮廓过滤背景，再在原图上扩大候选边界，保留周围语境。遇到外观相同的实例，要保留多解，直到有证据区分。
+<strong>缩略图里根本看不见。</strong>扩大搜索对象，从小插针转向连接器，从细线转向整段线束。若缺少稳定的上级物体，按重叠窗口扫描原图，合并跨窗候选。窗口位置由图像尺寸和步长决定，不要求提前知道目标在哪。代价是额外计算，必须计入首次发现时间。
+<strong>第二帧以后。</strong>用已有三维位置、相机运动和不确定性预测下帧搜索区。跟踪期间仍定期检查全图。候选突然消失、投影与观测偏离或前两名难以区分时，撤销局部锁定，重新搜索。评测中应专门加入“第一次就猜错”和“遮挡后换了同款物体”的片段。
+<h2 id="pixels">6. 双目、裁剪和腕部靠近，各自增加了什么</h2>
+<p>设目标横向尺寸为 3 mm，正对理想针孔相机，焦距为 1000 px。它在原图上的宽度约等于焦距乘以实物宽度，再除以距离。下面可以分别改变物距和裁剪宽度。先固定距离拖动第二个滑块，再固定裁剪宽度改变距离。</p>
+<div class="rv">
+<label for="distance">目标距离 <output id="z-label" for="distance">600 mm</output></label>
+<input id="distance" type="range" min="200" max="1200" step="25" value="600">
+<label for="window-width">原图裁剪宽度 <output id="crop-label" for="window-width">384 px</output></label>
+<input id="window-width" type="range" min="192" max="1920" step="96" value="384">
+<section aria-label="目标宽度对照"><div>原图采样<b id="native">5.00 px</b></div><div>全图缩小<b id="overview">1.00 px</b></div><div>局部缩放<b id="detail">5.00 px</b></div></section>
+<svg viewBox="0 0 450 55" aria-hidden="true"><path d="M0 48H450" stroke="#9cb2c5"/><rect id="native-bar" data-center="75" x="65" y="10" width="20" height="38" fill="#174f92"/><rect id="overview-bar" data-center="225" x="223" y="10" width="4" height="38" fill="#727b87"/><rect id="detail-bar" data-center="375" x="365" y="10" width="20" height="38" fill="#00776b"/></svg>
+<small>三条色带按同一比例表示特征宽度。全图宽 1920 px，两种输入均缩放到宽 384 px。裁剪假定已找到目标且目标完整落在窗口内。数值为几何估算。</small>
+</div>
+<strong>裁剪改变模型看到的比例。</strong>默认距离下，目标在原图占 5 px。全图缩小到五分之一后仅剩 1 px。裁 192 px 再放大至 384 px，模型输入里它占了 10 px，原始观测依然只有 5 px。16×16 的图像块也没有规定定位误差必须是 16 px。块内信息、相邻特征和解码器都能影响精度，具体能恢复多少要做实验。
+<strong>双目增加视差约束。</strong>校正后深度 Z = fB / d。若基线 B 为 60 mm，距离为 600 mm，视差 d 为 100 px。假定匹配误差 0.25 px，一阶近似的深度偏差约 1.5 mm。第二只眼提供了空间信息，却不能保证反光针脚在左右目都能找到相同纹理。匹配不可靠时，深度应当带有无效标记。
+<strong>腕部改变物理采样和遮挡关系。</strong>若焦距相同，腕部从 600 mm 靠近到 200 mm，原始采样从 5 px 增加到 15 px。实际应比较两台相机各自的焦距与距离之比，同时检查最近对焦距离和夹指遮挡。腕部相机也能从侧面看到头部看不到的接触面。
+<p>头部给出目标在基座坐标系中的位置。用曝光时刻的关节状态和手眼外参把它变换到腕部相机坐标系，再用腕部内参投影到图像。投影周围留出标定误差和运动误差对应的范围。若没有匹配到同一实例，不能直接把画面中央最相似的物体当成原目标。</p>
+<h2 id="policy">7. 通用操作需要保留什么</h2>
+<p>如果视觉模块只交给策略一个点，插接时缺少方向，理线时缺少路径，放置时缺少空闲空间。更可复用的接口包含全局场景特征、带身份的候选区域、局部特征、有效深度和时间戳，再附上机器人当前状态。任务决定要从这些信息里读什么。</p>
+<table><thead><tr><th>指令</th><th>头部先看</th><th>腕部再看</th></tr></thead><tbody>
+<tr><td>取出端子</td><td>料盘实例与槽位占用</td><td>夹指对齐、是否脱槽</td></tr>
+<tr><td>插入连接器</td><td>插座位置与可达方向</td><td>防呆缺口与边缘间隙</td></tr>
+<tr><td>把线压入卡扣</td><td>线束走向、交叉与固定点</td><td>当前线段与扣口的相对位置</td></tr>
+<tr><td>把杯子放到空位</td><td>空位、邻近物和支撑面</td><td>杯底间隙与松手后的稳定性</td></tr>
+</tbody></table>
+<p>视觉特征可以接入<a href="https://arxiv.org/abs/2304.13705">动作分块模型 ACT</a>，也可以提供给<a href="./lingbot-vla-forward.html">视觉语言动作模型</a>。若已有策略使用另一套视觉编码器，直接更换会同时改变特征分布、位置编码和输入长度。即使维度相同，也要用配对数据训练适配层或微调策略，并重新评估闭环。仅凭图像无法确认某些接触力和插入深度，还需结合力、位移或夹爪反馈。</p>
+<h2 id="test">8. 怎样做一场能推翻首选方案的实验</h2>
+<p>我会先试冻结的 DINOv3 ViT-S/16，保留全图和腕部局部特征，训练小型任务头。理由是希望用同一套编码器覆盖多种操作。这个选择可以被以下实验推翻。</p>
+<ol><li><strong>先测搜索。</strong>用没有初始框的完整视频，记录首次正确发现时间、前五个候选的召回率、错选率和遮挡后恢复时间。另给一组人工真框作为上限，量出裁剪之前丢掉了多少成功机会。</li><li><strong>再测表征。</strong>给相同候选和相同标注预算，比较 MobileNetV3、MobileNetV4 与 DINOv3。先冻结各自编码器，再单列微调结果。记录未见物体的关键点误差、空槽误报和相同覆盖率下的失败率。</li><li><strong>分开测相机。</strong>固定策略，依次加入头部右目与腕部。把近距、反光、重复纹理、手臂遮挡分组统计。若腕部只在最后一段产生增益，可以只在接近后启用高频近景推理。</li><li><strong>最后测迁移。</strong>按物体实例、环境、任务和整轮轨迹留出。分别测试熟悉任务换物体、熟悉物体换动作，以及两者同时变化。让同一段视频的相邻帧落在同一组。</li></ol>
+<p>在相同硬件上，从曝光计时到动作可用，包含全图搜索、左右目同步、裁剪、特征融合与策略计算。报告 P95 延迟、峰值显存、首轮成功数和总次数。拒识、人工接管和重试都要留下记录。本文没有两套模型的真机对跑结果，上述数字仅为模型规格与几何算例。</p>
+<p class="callout"><strong>选择规则。</strong>如果轻量模型在未见任务上表现相当，且端到端延迟更低，就选轻量模型。如果通用特征能明显减少新任务的标注量，但近景推理超时，就尝试低频全局编码配高频局部跟踪。若人工真框与自动搜索之间差距最大，先修搜索。第一项任务可以很小，评测从第一天就要包括第二项任务。</p>
+<!-- navigation:start -->
+<nav class="note-nav" aria-label="笔记导航"><a href="../series/" data-library>返回笔记库</a><a href="./lingbot-vla2.html"><small>相关阅读</small>LingBot-VLA 2.0：从看懂指令到连续动作</a><a href="./vla-g2-deploy.html"><small>相关阅读</small>把大模型放在闭环外面</a></nav>
+<!-- navigation:end -->
+</article></main>
+ <footer class="site-footer wrap"><span>WangN2 · 机器人技术笔记</span><a href="../index.html">返回主页</a></footer>
+<script src="../assets/robot-vision.js"></script>
+</body></html>

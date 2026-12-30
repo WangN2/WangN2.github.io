@@ -1,0 +1,14 @@
+.rv{margin:2em 0;padding:clamp(12px,3vw,26px);border:1px solid #c5d5dd;border-radius:18px;background:#f4f8fb;color:#193554;font:500 16px/1.6 system-ui}
+.rv label{display:flex;justify-content:space-between;flex-wrap:wrap}
+.rv input{display:block;width:100%;accent-color:#036e71;margin:12px 0 22px}
+.rv section{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.rv section div{background:white;border-radius:12px;text-align:center;padding:14px 2px;font-size:14px}
+.rv b{display:block;color:#006865;font:700 clamp(18px,3vw,26px)/1.6 system-ui}
+.rv svg{display:block;width:100%;margin:8px auto}
+.rv small{display:block;margin-top:12px;line-height:1.7}
+.rv-flow{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:28px 0;line-height:1.65;font-size:16px}
+.rv-flow div{padding:16px;border-radius:12px;background:#eef4fa;color:#143653;border-top:4px solid #3975ac}
+.rv-flow div:nth-child(2){border-color:#007776;background:#e8f6f3}
+.rv-flow div:last-child{border-color:#ad6419;background:#fff5e9}
+.rv-flow strong{display:block;margin-bottom:8px}
+@media(max-width:620px){.rv-flow{grid-template-columns:1fr}.rv section div{font-size:12px}}
