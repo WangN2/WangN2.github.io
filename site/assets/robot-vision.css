@@ -12,3 +12,18 @@
 .rv-flow div:last-child{border-color:#ad6419;background:#fff5e9}
 .rv-flow strong{display:block;margin-bottom:8px}
 @media(max-width:620px){.rv-flow{grid-template-columns:1fr}.rv section div{font-size:12px}}
+#stereo-lab input[type=checkbox]{display:inline;width:19px;height:19px;margin:0 9px 0 0}
+#stereo-lab .rv-switch{justify-content:flex-start;align-items:center}
+#stereo-lab svg{max-width:590px;margin:20px auto}
+#stereo-lab .rv-result{font-weight:700;color:#006865}
+.article .rv-eq{padding:16px 20px;background:#eff5fa;border-left:3px solid #286088;font:500 1rem/1.75 ui-monospace,monospace;color:#163b56;overflow-wrap:anywhere}
+.article .rv-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 ui-monospace,monospace;padding:18px;color:#daf3f4;background:#102b42;border-radius:10px}
+.article .rv-table{overflow:auto;margin:22px 0}
+.article .rv-table table{display:table;width:100%;margin:0;border-collapse:collapse;font-size:15px;line-height:1.65}
+.article .rv-table th,.article .rv-table td{text-align:left;vertical-align:top;padding:10px 8px;border-bottom:1px solid #c8d8e5}
+.article .rv-table th{background:#eff5fa;color:#153e5e}
+.article .rv-table td:first-child{font-weight:650}
+.article h3.rv-sub{font-size:1.16em;margin:1.65em 0 .45em}
+.article .rv-eq{overflow-x:auto;font:normal 1rem/1.5 system-ui}
+.article .rv-eq .katex-display{margin:.55em 0;width:max-content;min-width:100%}
+@media(max-width:600px){.article .rv-eq{font-size:clamp(11px,3vw,15px);padding:10px 6px}}
